@@ -140,6 +140,11 @@ Manual (user, only after the build is fully complete):
 
 | Step | What differed | What you did | Intent still met? |
 |---|---|---|---|
+| 2 | R1 to R3 and R5 name `test/drag.test.js`, but only `test/windows-handover.test.js` can run `main.js` on a simulated Windows desktop. | Put the 11 tests that run a drag there. `drag.test.js` keeps the tool and validation tests. | Yes |
+| 2 | An item can light up as soon as the pointer reaches it, so a comparison right before the press would refuse most drags in File Explorer. | As for a click, the pictures are compared right before the pointer moves. `Pointer.drag` got `look` for that. The windows are checked again right before the press. | Yes |
+| 2 | If Windows refused the release after Stop, nobody would have shown the message (G6). | `execute` shows it then too. | Yes |
+| 3 | The bar could cover an end when the guard looks which windows are there. | It hides before that, not only before the press. | Yes |
+| 3 | A phase 3 test expected the old text for a known name with an unknown app. | Changed it for R10. | Yes |
 
 ## Verification
 
@@ -148,4 +153,4 @@ Manual (user, only after the build is fully complete):
 
 ## Progress
 
-- <date>: <done, next>
+- 2026-12-26: Step 1 done: 1,891 pass, 10 skipped, 0 fail. The parts of steps 2 to 4 without real input are built: 1,902 pass, 10 skipped, 0 fail, and `npm run smoke` passes. Next: the review, then the real drags with consent.

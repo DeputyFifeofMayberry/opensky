@@ -251,6 +251,15 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
     },
     "node:timers/promises": { setTimeout: pass },
   };
+  // A drag looks at the clock between two moves, so it needs the same one.
+  const { Pointer } = require("../app/pointer");
+  const real = new Pointer({}).delay;
+  mocks["./pointer"] = {
+    ...require("../app/pointer"),
+    Pointer: class extends Pointer {
+      delay = (ms) => (state.drags ? pass(ms) : real(ms));
+    },
+  };
   const filename = require.resolve("../app/main");
   const load = createRequire(filename);
   const boot = compileFunction(
@@ -331,6 +340,14 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
           visibility = new Visibility(bar);
           return connect();
         },
+        // Whether that AI is offered a drag.
+        offersDrag(provider, oneWindow) {
+          live = null;
+          config = { ...config, provider, oneWindow };
+          return connect().drag;
+        },
+        set drag(value) { live.drag = value; },
+        set park(value) { visibility.park = value; },
         liveVideo() {
           live = null;
           config.provider = "gemini";
@@ -2706,4 +2723,178 @@ test("a pause reads the same in every language", async (t) => {
     assert.equal(notice.right.act, "carry");
     assert.doesNotMatch(notice.text, /target|Ask again/);
   }
+});
+
+// An editor on the left and another window on the right, and an AI that can drag.
+const drag = { action: "drag", x: 200, y: 300, toX: 800, toY: 700 };
+drag.effect = "none";
+function dragging(t, { left = "editor", right = "other", ...options } = {}) {
+  const desk = working(t, options);
+  Object.assign(desk, { drags: true, at: { x: 1, y: 1 }, left, right });
+  desk.api.drag = true;
+  let button = false;
+  const put = (p) => {
+    desk.at = { x: p.x, y: p.y };
+    desk.onMove?.(desk.at, button);
+  };
+  Object.assign(desk.driver, {
+    move: put,
+    pin: put,
+    unpin() {},
+    rootAt: ({ x }) => (x < 500 ? desk.left : desk.right),
+    holding: () => button,
+    hold(p) {
+      desk.sent.push(["press", p.x, p.y]);
+      button = true;
+      desk.clicks++;
+    },
+    letGo() {
+      if (desk.refuses) return false;
+      button = false;
+      desk.sent.push(["release", desk.at.x, desk.at.y]);
+      desk.onRelease?.();
+      return true;
+    },
+  });
+  return desk;
+}
+const dragged = [
+  ["press", 200, 300],
+  ["release", 800, 700],
+];
+const undone = [
+  ["press", 200, 300],
+  ["release", 200, 300],
+];
+
+test("a drag is offered on Windows only, never to a small model or for one window", async (t) => {
+  const desk = working(t);
+  desk.api.liveVideo();
+  assert.equal(desk.api.offersDrag("gemini"), true);
+  assert.equal(desk.api.offersDrag("gemini", true), false);
+  for (const provider of ["here", "ollama", "studio", "minicpm"])
+    assert.equal(desk.api.offersDrag(provider), false, provider);
+});
+
+test("a drag that wasn’t offered is refused before the first step", async (t) => {
+  const desk = dragging(t);
+  desk.api.drag = false;
+  await desk.api.look();
+  await assert.rejects(desk.api.act([click, drag]), /Unsupported action/);
+  assert.deepEqual(desk.sent, []);
+  assert.equal(desk.asked, undefined);
+});
+
+test("a drag asks first, then runs once and looks at the result", async (t) => {
+  const desk = dragging(t);
+  desk.onAnswer = () => assert.deepEqual(desk.sent, []);
+  desk.onRelease = () => desk.frame++;
+  assert.match(await desk.api.bound([drag]), /screen changed/);
+  assert.equal(desk.proposal.step.action, "drag");
+  assert.equal(desk.proposal.ends.same, false);
+  assert.deepEqual(desk.sent, dragged);
+  // The person's own mouse is back where it was.
+  assert.deepEqual(desk.at, { x: 1, y: 1 });
+});
+
+test("a drag that changed nothing says so and isn’t sent again", async (t) => {
+  const desk = dragging(t);
+  assert.match(await desk.api.bound([drag]), /No visible change at either end/);
+  await assert.rejects(desk.api.bound([drag]), /no visible effect/);
+  assert.deepEqual(desk.sent, dragged);
+  desk.api.finish("Done");
+  assert.match(desk.ended.at(-1).text, /avoid a second drag/);
+});
+
+test("a change of the picture, a window or the display during the question presses nothing", async (t) => {
+  for (const change of [
+    (desk) => desk.frame++,
+    (desk) => (desk.left = "third"),
+    (desk) => (desk.right = "third"),
+    (desk) => (desk.pixels = { x: 0, y: 0, width: 999, height: 1000 }),
+  ]) {
+    const desk = dragging(t);
+    desk.onAnswer = () => change(desk);
+    await assert.rejects(
+      desk.api.bound([drag]),
+      /target changed|Display changed/,
+    );
+    assert.deepEqual(desk.sent, []);
+  }
+});
+
+test("an item that lights up under the pointer can still be dragged", async (t) => {
+  const desk = dragging(t);
+  desk.onMove = ({ x }, down) => {
+    if (x === 200 && !down) desk.frame = "lit";
+  };
+  await desk.api.bound([drag]);
+  assert.deepEqual(desk.sent, dragged);
+});
+
+test("another window that opens once the pointer is there prevents the press", async (t) => {
+  const desk = dragging(t);
+  desk.onMove = ({ x }) => {
+    if (x === 200) desk.right = "third";
+  };
+  await assert.rejects(desk.api.bound([drag]), /target changed/);
+  assert.deepEqual(desk.sent, []);
+});
+
+test("Stop during a drag, also by a changed display, takes the item back", async (t) => {
+  const desk = dragging(t);
+  desk.onMove = ({ x }, down) => {
+    if (!down || x <= 300) return;
+    desk.onMove = null;
+    desk.api.stop("Display changed. Ask again.");
+  };
+  await assert.rejects(desk.api.bound([drag]));
+  assert.deepEqual(desk.sent, undone);
+});
+
+test("a button that stays down after Stop is still explained", async (t) => {
+  const desk = dragging(t);
+  desk.onMove = ({ x }, down) => {
+    if (!down || x <= 300) return;
+    desk.onMove = null;
+    desk.refuses = true;
+    desk.api.stop();
+  };
+  await assert.rejects(desk.api.bound([drag]), /didn’t let go/);
+  assert.match(JSON.stringify(desk.ended.at(-1)), /Click once to let go/);
+});
+
+test("the bar leaves both ends of a drag before Opensky looks at them", async (t) => {
+  for (const end of [
+    { x: 200, y: 300 },
+    { x: 800, y: 700 },
+  ]) {
+    const desk = dragging(t);
+    const side = end.x < 500 ? "left" : "right";
+    const below = desk[side];
+    desk[side] = "bar";
+    desk.api.park = (point) => {
+      if (point?.x !== end.x || point.y !== end.y) return false;
+      desk[side] = below;
+      return true;
+    };
+    await desk.api.bound([drag]);
+    assert.equal(desk[side], below);
+    assert.deepEqual(desk.sent, dragged);
+  }
+});
+
+test("a drag lands on the pixels of the shared screen", async (t) => {
+  const desk = dragging(t);
+  desk.display = {
+    id: 1,
+    scaleFactor: 1.5,
+    bounds: { x: 0, y: 0, width: 1707, height: 960 },
+  };
+  desk.pixels = { x: 0, y: 0, width: 2560, height: 1440 };
+  await desk.api.bound([{ ...drag, x: 0, y: 0, toX: 1000, toY: 1000 }]);
+  assert.deepEqual(desk.sent, [
+    ["press", 0, 0],
+    ["release", 2559, 1439],
+  ]);
 });

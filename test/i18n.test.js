@@ -84,6 +84,9 @@ test("a drag question and a stuck mouse button are explained in each language", 
   for (const locale of ["ko", "zh-Hans", "zh-Hant"])
     for (const text of [
       "Drag this?",
+      "Dragging",
+      "Opensky will drag “{name}”. Check the picture first.",
+      "Opensky couldn’t confirm the result. It stopped to avoid a second drag.",
       "Opensky will drag “{name}” in {app}.",
       "Opensky will drag “{name}” from {from} to {to}.",
       "Opensky can’t read what it will drag. Check the picture first.",

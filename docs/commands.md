@@ -156,6 +156,7 @@ On Mac and Windows, Opensky has its own blue pointer. It shows where Opensky is 
 
 - **Buttons it can press directly** don’t involve your mouse at all.
 - **Other clicks and scrolling** borrow your mouse for a few hundredths of a second, then put it back. If you’re holding a mouse button, Opensky waits up to 5 seconds for you to let go, then pauses.
+- **A drag**, on Windows, uses your mouse for up to a second, for example to move a slider, select text or draw a line. Your own movement doesn’t change it. If you click or press <kbd>Esc</kbd>, it stops. After <kbd>Esc</kbd>, the item goes back to where it was. Only an AI can drag. There’s no built-in command for it.
 - **A request to hover** moves your real pointer and leaves it there, because a menu closes when the pointer leaves.
 - **Typing in another app** can continue during a voice request. Opensky can read, point or press a visible button directly. If it needs the keyboard or would have to move your mouse, it pauses. Opening the bar during work also pauses it.
 

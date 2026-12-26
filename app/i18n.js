@@ -230,6 +230,8 @@ const korean = {
   "Did that work?": "제대로 되었나요?",
   "Opensky couldn’t confirm the result. It stopped to avoid a second click.":
     "Opensky가 결과를 확인하지 못했습니다. 두 번 클릭하지 않도록 멈췄습니다.",
+  "Opensky couldn’t confirm the result. It stopped to avoid a second drag.":
+    "Opensky가 결과를 확인하지 못했습니다. 두 번 드래그하지 않도록 멈췄습니다.",
   "Look again": "다시 보기",
   "Getting Opensky {version}": "Opensky {version} 받는 중",
   "It restarts in a few seconds and keeps your settings.":
@@ -242,6 +244,7 @@ const korean = {
   Typing: "입력 중",
   "Pressing keys": "키 누르는 중",
   Scrolling: "스크롤 중",
+  Dragging: "드래그 중",
   "Taking a screenshot": "스크린샷 찍는 중",
   Recording: "녹화 중",
   Thinking: "생각 중",
@@ -771,6 +774,8 @@ const korean = {
     "Opensky가 “{name}”을(를) {from}에서 {to}(으)로 드래그합니다.",
   "Opensky can’t read what it will drag. Check the picture first.":
     "Opensky가 무엇을 드래그할지 읽을 수 없습니다. 먼저 그림을 확인하세요.",
+  "Opensky will drag “{name}”. Check the picture first.":
+    "Opensky가 “{name}”을(를) 드래그합니다. 먼저 그림을 확인하세요.",
   "Record your screen for {seconds} seconds?":
     "화면을 {seconds}초 동안 녹화할까요?",
   "Video only, no sound. It saves to your Movies folder.":
@@ -1165,6 +1170,8 @@ const simplifiedChinese = {
   "Did that work?": "成功了吗？",
   "Opensky couldn’t confirm the result. It stopped to avoid a second click.":
     "Opensky 无法确认结果。为避免重复点按，它已停止。",
+  "Opensky couldn’t confirm the result. It stopped to avoid a second drag.":
+    "Opensky 无法确认结果。为避免重复拖动，它已停止。",
   "Look again": "再看一次",
   "Getting Opensky {version}": "正在下载 Opensky {version}",
   "It restarts in a few seconds and keeps your settings.":
@@ -1177,6 +1184,7 @@ const simplifiedChinese = {
   Typing: "正在输入",
   "Pressing keys": "正在按键",
   Scrolling: "正在滚动",
+  Dragging: "正在拖动",
   "Taking a screenshot": "正在截屏",
   Recording: "正在录制",
   Thinking: "正在思考",
@@ -1674,6 +1682,8 @@ const simplifiedChinese = {
     "Opensky 将把“{name}”从 {from} 拖到 {to}。",
   "Opensky can’t read what it will drag. Check the picture first.":
     "Opensky 无法识别要拖动的内容。请先查看图片。",
+  "Opensky will drag “{name}”. Check the picture first.":
+    "Opensky 将拖动“{name}”。请先查看图片。",
   "Record your screen for {seconds} seconds?": "要录制屏幕 {seconds} 秒吗？",
   "Video only, no sound. It saves to your Movies folder.":
     "仅录制画面，没有声音。视频会保存到“影片”文件夹。",
@@ -2123,6 +2133,8 @@ const traditionalChinese = {
   "Did that work?": "成功了嗎？",
   "Opensky couldn’t confirm the result. It stopped to avoid a second click.":
     "Opensky 無法確認結果。為避免重複點按，它已停止。",
+  "Opensky couldn’t confirm the result. It stopped to avoid a second drag.":
+    "Opensky 無法確認結果。為避免重複拖曳，它已停止。",
   "Look again": "再看一次",
   "Getting Opensky {version}": "正在下載 Opensky {version}",
   "It restarts in a few seconds and keeps your settings.":
@@ -2135,6 +2147,7 @@ const traditionalChinese = {
   Typing: "正在輸入",
   "Pressing keys": "正在按鍵",
   Scrolling: "正在捲動",
+  Dragging: "正在拖曳",
   "Taking a screenshot": "正在截圖",
   Recording: "正在錄製",
   Thinking: "正在思考",
@@ -2634,6 +2647,8 @@ const traditionalChinese = {
     "Opensky 會把「{name}」從 {from} 拖曳到 {to}。",
   "Opensky can’t read what it will drag. Check the picture first.":
     "Opensky 無法辨識要拖曳的內容。請先查看圖片。",
+  "Opensky will drag “{name}”. Check the picture first.":
+    "Opensky 會拖曳「{name}」。請先查看圖片。",
   "Record your screen for {seconds} seconds?": "要錄製螢幕 {seconds} 秒嗎？",
   "Video only, no sound. It saves to your Movies folder.":
     "只錄製畫面，沒有聲音。影片會儲存到「影片」資料夾。",

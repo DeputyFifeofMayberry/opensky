@@ -284,6 +284,7 @@ function unsure(tr, reason, canLook = true) {
     state:
       "The control didn’t confirm its new state. Check it before clicking again.",
     open: "Check whether the app opened behind another window.",
+    drag: "Opensky couldn’t confirm the result. It stopped to avoid a second drag.",
   };
   return {
     id: "unsure",

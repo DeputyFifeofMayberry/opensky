@@ -823,13 +823,16 @@ test("a drag question names what moves and where", () => {
 
 test("a drag question never guesses a name or a place it can’t read", () => {
   assert.equal(askDrag({ item: null }).details, unread);
+  const placeless = "Opensky will drag “Budget.xlsx”. Check the picture first.";
   for (const ends of [
     undefined,
     { from: null, to: explorer, same: false },
     { from: explorer, to: null, same: false },
     { from: null, to: null, same: true },
-  ])
-    assert.equal(askDrag({ ends }).details, unread);
+  ]) {
+    assert.equal(askDrag({ ends }).details, placeless);
+    assert.equal(askDrag({ ends, item: null }).details, unread);
+  }
   // A name comes from the screen, so it can’t hide or fill in anything.
   const { details } = askDrag({ item: item("a\u202Efdp {app}\nb") });
   assert.equal(

@@ -184,7 +184,7 @@ Stop works from every state and goes straight to Idle.
 | Open, scroll, find, read, point | No | | |
 | Click and type along the way | No | | |
 | Move or rename files | Yes | How many, and where they go | `practice-3` |
-| Drag something, on Windows (the question is built, but the AI can’t drag yet) | When it starts or ends in File Explorer or on the desktop, goes to another window, or could cost something | What moves, from where to where, with both ends and an arrow in the picture. Far apart, each end gets its own close-up | `ask-drag`, `ask-drag-far` |
+| Drag something, on Windows | When it starts or ends in File Explorer or on the desktop, goes to another window, or could cost something | What moves, from where to where, with both ends and an arrow in the picture. Far apart, each end gets its own close-up | `ask-drag`, `ask-drag-far` |
 | Delete anything | Yes, and not by voice | What, and whether it can be undone | `ask-delete` |
 | Send, post or share | Yes | To whom, and the exact words | `ask-send`, `ask-click` |
 | Pay, order or book | Yes, and not by voice | The amount first, then who and from what | `ask-pay` |

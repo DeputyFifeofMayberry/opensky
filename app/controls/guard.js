@@ -1752,7 +1752,8 @@ class Guard {
         : null;
     this.retryPoint = unconfirmed ? signature(step) : null;
     if (this.unverified || this.unverifiedClick) {
-      this.reason = unconfirmed ? "state" : local ? "click" : step.action;
+      const kind = local && step.action !== "drag" ? "click" : step.action;
+      this.reason = unconfirmed ? "state" : kind;
       if (
         this.attempt &&
         !anew &&

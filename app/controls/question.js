@@ -88,15 +88,19 @@ function question(
         : "Opensky will click “{name}”.",
       { name, app: where },
     );
-  // Without a name and both places, only the picture can tell.
+  // Whatever has no name, only the picture can tell.
   const dragging = () => {
     const from = ends?.from?.name,
       to = ends?.to?.name;
-    if (!name || !from || !to)
+    if (!name)
       return tr(
         "Opensky can’t read what it will drag. Check the picture first.",
       );
     const thing = visible(name);
+    if (!from || !to)
+      return tr("Opensky will drag “{name}”. Check the picture first.", {
+        name: thing,
+      });
     return ends.same
       ? tr("Opensky will drag “{name}” in {app}.", { name: thing, app: from })
       : tr("Opensky will drag “{name}” from {from} to {to}.", {

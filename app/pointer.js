@@ -101,7 +101,9 @@ class Pointer {
   }
   // Windows only. `check` can be slow, so it runs before the press. While the
   // button is down, only quick looks at the desktop come between two moves.
-  async drag(from, to, { check, signal }) {
+  // `look` compares the picture. That has to happen before the pointer gets
+  // there, because it can light up what's under it.
+  async drag(from, to, { check, look: compare = check, signal }) {
     const { driver } = this;
     const start = this.toScreen(from),
       end = this.toScreen(to);
@@ -110,7 +112,7 @@ class Pointer {
       driver.pin(p);
       driver.move(p);
     };
-    await this.free(check);
+    await this.free(compare);
     const home = this.toScreen(this.cursor());
     let stay = false;
     try {
@@ -264,4 +266,11 @@ function gridPoint(bounds, { x, y }) {
   };
 }
 
-module.exports = { Pointer, Unseen, gridPoint, pictureLag, wheelRest };
+module.exports = {
+  Pointer,
+  Unseen,
+  gridPoint,
+  pictureLag,
+  stillDown,
+  wheelRest,
+};

@@ -130,6 +130,7 @@ const {
   Unseen,
   gridPoint,
   pictureLag,
+  stillDown,
   wheelRest,
 } = require("./pointer");
 const { createBrowser } = require("./browser");
@@ -2398,6 +2399,7 @@ function doing({ action, text }) {
       type: "Typing",
       press: "Pressing keys",
       scroll: "Scrolling",
+      drag: "Dragging",
       copy_region: "Taking a screenshot",
       record: "Recording",
     }[action] || "Working",
@@ -2447,7 +2449,8 @@ function countInput() {
   counting.unref?.();
 }
 async function act(steps, localOnly = false, checkCapture) {
-  validate(steps);
+  // An AI can send a drag that it wasn't offered.
+  validate(steps, live);
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
   const current = lesson;
@@ -2596,7 +2599,8 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     (!!resolveStep ||
       steps.some(
         ({ action }) =>
-          action.includes("click") || action === "move" || action === "scroll",
+          action.includes("click") ||
+          ["move", "scroll", "drag"].includes(action),
       ));
   let inputDisplay = usePixels && shared();
   const area = () =>
@@ -2702,7 +2706,9 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
     const pointerInput = a.includes("click") || a === "scroll";
-    physical = pointerInput || ["press", "type", "move", "open"].includes(a);
+    const drag = a === "drag";
+    physical =
+      pointerInput || drag || ["press", "type", "move", "open"].includes(a);
     if (voice && ownPointer && driver.typing()) guard.concurrent = true;
     // Without a place, it means where the person is pointing.
     if (!ownPointer && pointerInput && s.x == null) {
@@ -2795,7 +2801,14 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     };
     // It arrives while the target is checked, and before any question.
     const p =
-      s.x != null && (a === "move" || pointerInput) && gridPoint(bounds, s);
+      s.x != null &&
+      (a === "move" || pointerInput || drag) &&
+      gridPoint(bounds, s);
+    const end = drag && gridPoint(bounds, { x: s.toX, y: s.toY });
+    // Neither end may be on the bar. It has to go before the guard looks which
+    // windows are there, and before the next picture.
+    const onBar = (at) => visibility.park(screen.screenToDipPoint(at));
+    if (drag && (onBar(p) || onBar(end))) await delay(pictureLag);
     const shown = ownPointer && p ? showPointer(s, p, bounds) : null;
     const before = localOnly
       ? {}
@@ -2953,7 +2966,30 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       continue;
     }
     if (mac && !trusted()) throw Error(needsAccess);
-    if (ownPointer && (a === "move" || pointerInput)) {
+    if (drag) {
+      await shown;
+      try {
+        await pointer.drag(p, end, {
+          signal,
+          look: async () => {
+            await check();
+            await guard.recheck(before, s);
+          },
+          check: async () => {
+            await check();
+            guard.sameWindows(before.windows, s);
+            starts({ clicks: 1 });
+          },
+        });
+      } catch (error) {
+        // Stop already ended the request, so nobody else would say this.
+        if (error.message === stillDown && token !== epoch) stop(stillDown);
+        throw error;
+      }
+      hand.at = performance.now();
+      // Look once, so the next press counts by itself.
+      driver.clicks();
+    } else if (ownPointer && (a === "move" || pointerInput)) {
       // Without a place, it means where the person is pointing.
       const at = p || (await check());
       if (p) last = p;
@@ -3323,6 +3359,9 @@ function connect() {
       return inPlace(() => runWorkflow(text, true));
     },
     controlRefs: namesShared(),
+    // Small models get worse with more to choose from.
+    drag:
+      windows && !windowOnly.active && ![LocalVision, MiniCPM].includes(Client),
     observe: (frame, share = true) =>
       guard.observe(frame, share && namesShared()),
     bind: (frame) =>
