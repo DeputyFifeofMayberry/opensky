@@ -8,9 +8,23 @@ const { setTimeout: wait } = require("node:timers/promises");
 // pointer got there less than about 45 milliseconds before.
 const wheelRest = 100;
 
+// A drag stays well under the second that somebody can do without their mouse.
+const dragRest = 80;
+const dragTravel = 300;
+const tookControl = "Paused · You took control";
+const stillDown =
+  "Paused · Windows didn’t let go of the mouse button. Click once to let go.";
+const targetChanged = "Paused · The target changed. Ask again.";
+
 class Pointer {
-  constructor({ driver, cursor, toScreen = (p) => p, delay = wait }) {
-    Object.assign(this, { driver, cursor, toScreen, delay });
+  constructor({
+    driver,
+    cursor,
+    toScreen = (p) => p,
+    delay = wait,
+    now = () => performance.now(),
+  }) {
+    Object.assign(this, { driver, cursor, toScreen, delay, now });
   }
   // Never click in the middle of somebody's drag.
   async free(check) {
@@ -70,6 +84,120 @@ class Pointer {
       } catch {
         // Windows moves it for nobody while an app that runs as administrator
         // is in front, and the click can have opened one. The step still worked.
+      }
+    }
+  }
+  // Opensky is quitting. There is no time to wait, and nothing runs afterwards.
+  letGo() {
+    if (!this.dragged) return;
+    try {
+      this.dragged();
+    } catch {
+      // Windows can refuse to move it. The button still has to come up.
+    }
+    this.dragged = null;
+    this.driver.letGo();
+    this.driver.unpin();
+  }
+  // Windows only. `check` can be slow, so it runs before the press. While the
+  // button is down, only quick looks at the desktop come between two moves.
+  async drag(from, to, { check, signal }) {
+    const { driver } = this;
+    const start = this.toScreen(from),
+      end = this.toScreen(to);
+    // Moving the pin first lets the pointer leave its old spot. The hand can't.
+    const place = (p) => {
+      driver.pin(p);
+      driver.move(p);
+    };
+    await this.free(check);
+    const home = this.toScreen(this.cursor());
+    let stay = false;
+    try {
+      place(start);
+      await this.delay(15);
+      await check();
+      if (driver.pressing()) throw Error(tookControl);
+      signal.throwIfAborted();
+      place(start);
+      const source = driver.rootAt(start);
+      let front = driver.active();
+      driver.hold(start, end);
+      this.dragged = () => place(start);
+      const clicks = driver.clicks();
+      const same = (a, b) =>
+        a === b || (driver.desktop(a) && driver.desktop(b));
+      // Returns whether the right window is in front. It can take a moment to
+      // get there, and Windows then names none or the taskbar.
+      const look = () => {
+        // Letting go of their own button also lets go of Opensky's. This comes
+        // first: after their click, nothing may move the pointer back.
+        if (!driver.holding() || driver.clicks() !== clicks) {
+          stay = true;
+          throw Error(tookControl);
+        }
+        signal.throwIfAborted();
+        const now = driver.active();
+        const right = same(now, front) || same(now, source);
+        if (!right && now && !driver.passing(now)) throw Error(targetChanged);
+        if (same(now, source)) front = source;
+        return right;
+      };
+      const rest = async (ms) => {
+        for (const until = this.now() + ms; this.now() < until;) {
+          await this.delay(10);
+          look();
+        }
+      };
+      try {
+        // Apps need a moment to notice the press, and later the place to drop.
+        await rest(dragRest);
+        const began = this.now();
+        for (let part = 0; part < 1;) {
+          // A slow moment makes the next move longer. It still can't jump there.
+          part = Math.min(1, part + 1 / 8, (this.now() - began) / dragTravel);
+          place({
+            x: Math.round(start.x + (end.x - start.x) * part),
+            y: Math.round(start.y + (end.y - start.y) * part),
+          });
+          await this.delay(10);
+          look();
+        }
+        await rest(dragRest);
+        if (!look()) throw Error(targetChanged);
+        place(end);
+      } catch (error) {
+        if (!stay) {
+          try {
+            place(start);
+          } catch {
+            // Windows can refuse to move it. The button still has to come up.
+          }
+          await this.delay(30);
+        }
+        throw error;
+      } finally {
+        // Only the release is tried again. Until it works, the pointer stays:
+        // moving it would take the item along.
+        const until = this.now() + 1000;
+        while (!driver.letGo()) {
+          if (this.now() >= until) {
+            stay = true;
+            this.dragged = null;
+            throw Error(stillDown);
+          }
+          await this.delay(50);
+        }
+        this.dragged = null;
+      }
+      // The app has to get to the release while the pointer is still there.
+      await this.delay(30);
+    } finally {
+      driver.unpin();
+      try {
+        if (!stay) driver.move(home);
+      } catch {
+        // As above, the step itself worked or already says why it didn't.
       }
     }
   }

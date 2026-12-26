@@ -7,6 +7,7 @@ const {
   alignWindowsPointer,
   windowsTyping,
   windowsClick,
+  mainButton,
   countPresses,
   countStrokes,
   typeWindowsText,
@@ -50,6 +51,12 @@ test("a Windows click carries its own position, on any display", () => {
       Math.floor((events.readInt32LE(at) * size) / 65536);
     assert.deepEqual([pixel(8, 4480) - 1920, pixel(12, 1440)], [x, y]);
   }
+});
+
+// Windows swaps what a program sends, and tells which button is really down.
+test("a drag sends and reads the other button when the buttons are swapped", () => {
+  assert.deepEqual(mainButton(false), { down: 2, up: 4, key: 1 });
+  assert.deepEqual(mainButton(true), { down: 8, up: 16, key: 2 });
 });
 
 test("Windows types one Unicode code point per turn with a fresh check", async () => {

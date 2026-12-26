@@ -198,6 +198,293 @@ test("it waits for a drag to end, and gives up without touching the mouse", asyn
   assert.deepEqual(stuck.log, []);
 });
 
+// A Windows desktop with one button and a clock that only waits can move.
+// `during` runs after each wait while the button is down.
+function dragDesk({ during = () => {}, refuse = () => false } = {}) {
+  const state = {
+    at: { x: 10, y: 20 },
+    time: 0,
+    front: "app",
+    down: false,
+    person: 0,
+    log: [],
+    path: [],
+    refused: 0,
+  };
+  const abort = new AbortController();
+  const put = (p) => {
+    state.at = { x: p.x, y: p.y };
+    if (state.down) state.path.push([p.x, p.y]);
+  };
+  const driver = {
+    move: put,
+    pin: (p) => ((state.pinned = true), put(p)),
+    unpin: () => (state.pinned = false),
+    active: () => state.front,
+    rootAt: ({ x }) => (x < 400 ? "source" : "other"),
+    desktop: () => false,
+    passing: (window) => window === "taskbar",
+    pressing: () => state.down,
+    holding: () => state.down,
+    clicks: () => state.person,
+    hold(p, end) {
+      assert.equal(state.down, false);
+      assert.deepEqual([state.at, end], [{ x: p.x, y: p.y }, drop]);
+      state.down = true;
+      state.pressed = state.time;
+      state.log.push(["press", p.x, p.y]);
+    },
+    letGo() {
+      if (refuse(state)) {
+        state.refused++;
+        return false;
+      }
+      state.down = false;
+      state.released = state.time;
+      state.log.push(["release", state.at.x, state.at.y]);
+      return true;
+    },
+  };
+  const pointer = new Pointer({
+    driver,
+    cursor: () => ({ ...state.at }),
+    now: () => state.time,
+    delay: async (ms) => {
+      // Windows wakes a program up to one tick late.
+      state.time += ms + 16;
+      if (state.down) during(state);
+    },
+  });
+  const drag = (check = fine) =>
+    pointer.drag(grab, drop, { check, signal: abort.signal });
+  return Object.assign(state, { pointer, driver, drag, abort });
+}
+const grab = { x: 100, y: 100 };
+const drop = { x: 700, y: 400 };
+
+test("a drag presses once, moves through points between and releases once", async () => {
+  const d = dragDesk();
+  await d.drag();
+  assert.deepEqual(d.log, [
+    ["press", 100, 100],
+    ["release", 700, 400],
+  ]);
+  const between = new Set(
+    d.path.map(([x]) => x).filter((x) => x > 100 && x < 700),
+  );
+  assert(between.size >= 5, `only ${between.size} points between`);
+  for (const [i, [x, y]] of d.path.entries()) {
+    assert(Math.abs((x - 100) / 2 - (y - 100)) <= 1, "it stays on the line");
+    assert(!i || x >= d.path[i - 1][0], "it never goes back");
+  }
+  // The person gets the mouse back where it was.
+  assert.deepEqual([d.at, d.pinned], [{ x: 10, y: 20 }, false]);
+});
+
+test("Stop, an error or another window returns a drag to its start within 0.2 seconds", async () => {
+  for (const [stop, message] of [
+    [(d) => d.abort.abort(Error("Cancelled")), "Cancelled"],
+    [(d) => (d.front = "elsewhere"), /target changed/],
+    [
+      (d) =>
+        (d.driver.move = () => {
+          throw Error("blocked");
+        }),
+      "blocked",
+    ],
+  ]) {
+    let stopped;
+    const d = dragDesk({
+      during(state) {
+        if (stopped != null || state.at.x < 300) return;
+        stopped = state.time;
+        stop(d);
+      },
+    });
+    await assert.rejects(d.drag(), { message });
+    assert.deepEqual(d.log, [
+      ["press", 100, 100],
+      ["release", 100, 100],
+    ]);
+    assert(d.released - stopped <= 200, `${d.released - stopped} ms`);
+    assert.equal(d.pinned, false);
+  }
+});
+
+test("Stop before the press sends nothing", async () => {
+  const d = dragDesk();
+  let checks = 0;
+  await assert.rejects(
+    d.drag(async () => {
+      if (++checks === 2) d.abort.abort(Error("Cancelled"));
+    }),
+    /Cancelled/,
+  );
+  assert.deepEqual([d.log, d.at], [[], { x: 10, y: 20 }]);
+});
+
+test("the dragged window may come forward, and then has to stay there", async () => {
+  // Windows names no window, or the taskbar, for a moment in between.
+  const d = dragDesk({
+    during(state) {
+      if (state.at.x > 150) state.front = null;
+      if (state.at.x > 250) state.front = "taskbar";
+      if (state.at.x > 350) state.front = "source";
+    },
+  });
+  await d.drag();
+  assert.deepEqual(d.log.at(-1), ["release", 700, 400]);
+  for (const later of ["app", null]) {
+    const back = dragDesk({
+      during(state) {
+        if (state.at.x > 200) state.front = "source";
+        if (state.at.x > 400) state.front = later;
+      },
+    });
+    await assert.rejects(back.drag(), /target changed/);
+    assert.deepEqual(back.log.at(-1), ["release", 100, 100]);
+  }
+});
+
+test("a click by the person ends the drag without another movement", async () => {
+  for (const click of [
+    // They let go of the button Opensky holds, or press any button.
+    (state) => (state.down = false),
+    (state) => state.person++,
+    // Their click can bring another window forward, or come with Stop.
+    (state) => {
+      state.person++;
+      state.front = "elsewhere";
+    },
+    (state) => {
+      state.down = false;
+      state.abort.abort();
+    },
+  ]) {
+    let place;
+    const d = dragDesk({
+      during(state) {
+        if (place || state.at.x < 300) return;
+        place = { ...state.at };
+        click(state);
+      },
+    });
+    await assert.rejects(d.drag(), { message: "Paused · You took control" });
+    assert.deepEqual(d.at, place);
+    assert.deepEqual([d.down, d.pinned], [false, false]);
+  }
+});
+
+test("a hand on the mouse can't change the path of a drag", async () => {
+  const seen = [];
+  const d = dragDesk({
+    during(state) {
+      // Windows keeps a pinned pointer where it is.
+      if (!state.pinned) state.at = { x: state.at.x + 40, y: state.at.y - 30 };
+      seen.push([state.at.x, state.at.y]);
+    },
+  });
+  // Another window coming forward makes Windows forget the pin.
+  const { move } = d.driver;
+  d.driver.move = (p) => {
+    assert(d.pinned || !d.down, "every move starts with a pin");
+    move(p);
+  };
+  await d.drag();
+  for (const [x, y] of seen)
+    assert(Math.abs((x - 100) / 2 - (y - 100)) <= 1, `${x}, ${y}`);
+  assert.deepEqual(d.log.at(-1), ["release", 700, 400]);
+});
+
+test("a drag holds the button for at most a second, also on a busy computer", async () => {
+  for (const pause of [0, 400]) {
+    let paused = false;
+    const d = dragDesk({
+      during(state) {
+        if (paused || state.at.x < 300) return;
+        paused = true;
+        state.time += pause;
+      },
+    });
+    await d.drag();
+    assert(d.released - d.pressed <= 1000, `${d.released - d.pressed} ms`);
+  }
+});
+
+test("a refused release is tried again, and nothing else is", async () => {
+  for (const stop of [false, true]) {
+    const d = dragDesk({
+      refuse: (state) => state.refused < 3,
+      during: (state) => stop && state.at.x > 300 && d.abort.abort(),
+    });
+    if (stop) await assert.rejects(d.drag(), { name: "AbortError" });
+    else await d.drag();
+    assert.equal(d.refused, 3);
+    assert.deepEqual(d.log, [
+      ["press", 100, 100],
+      stop ? ["release", 100, 100] : ["release", 700, 400],
+    ]);
+    assert.deepEqual([d.at, d.pinned], [{ x: 10, y: 20 }, false]);
+  }
+});
+
+test("a release Windows keeps refusing is given up after a second and explained", async () => {
+  for (const stop of [false, true]) {
+    let first;
+    const d = dragDesk({
+      refuse(state) {
+        first ??= state.time;
+        return true;
+      },
+      during: (state) => stop && state.at.x > 300 && d.abort.abort(),
+    });
+    await assert.rejects(d.drag(), {
+      message:
+        "Paused · Windows didn’t let go of the mouse button. Click once to let go.",
+    });
+    assert(d.refused > 1);
+    assert(d.time - first >= 900 && d.time - first <= 1100);
+    assert.deepEqual(d.log, [["press", 100, 100]]);
+    // Going home with the button down would take the item along.
+    assert.deepEqual([d.at, d.pinned], [stop ? grab : drop, false]);
+  }
+});
+
+test("a drag waits for a button the person holds, and gives up without pressing", async () => {
+  const d = dragDesk();
+  let looks = 0;
+  const own = d.driver.pressing;
+  d.driver.pressing = () => ++looks < 4 || own();
+  await d.drag();
+  assert.deepEqual(d.log.at(0), ["press", 100, 100]);
+  assert(d.pressed >= 150);
+  const stuck = dragDesk();
+  stuck.driver.pressing = () => true;
+  await assert.rejects(stuck.drag(), /You took control/);
+  assert.deepEqual([stuck.log, stuck.at], [[], { x: 10, y: 20 }]);
+});
+
+test("quitting during a drag goes back and lets go at once", async () => {
+  let quit = false;
+  const d = dragDesk({
+    during(state) {
+      if (quit || state.at.x < 300) return;
+      quit = true;
+      d.pointer.letGo();
+      assert.deepEqual([d.down, d.pinned, d.at], [false, false, grab]);
+    },
+  });
+  await assert.rejects(d.drag(), /You took control/);
+  assert.deepEqual(d.log[1], ["release", 100, 100]);
+  assert.deepEqual(d.at, grab, "nothing moves afterwards");
+  // Without a drag there is nothing to let go of.
+  const idle = dragDesk();
+  idle.pointer.letGo();
+  await idle.drag();
+  idle.pointer.letGo();
+  assert.equal(idle.log.length, 2);
+});
+
 function overlay(extra) {
   const log = [];
   const win = {

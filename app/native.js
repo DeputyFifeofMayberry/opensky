@@ -5,6 +5,7 @@ const {
   windowsKeyboard,
   windowsTyping,
   windowsClick,
+  mainButton,
   countPresses,
   countStrokes,
   waitForApprovalRelease,
@@ -155,6 +156,7 @@ function windows() {
   const metric = lib.func("int GetSystemMetrics(int)");
   // POINT is passed by value, as one number.
   const under = lib.func("void *WindowFromPoint(int64_t)");
+  const ancestor = lib.func("void *GetAncestor(void *, uint32_t)");
   const system = ffi.load("kernel32.dll");
   const opened = system.func("void *OpenProcess(uint32_t, int, uint32_t)");
   const close = system.func("int CloseHandle(void *)");
@@ -220,6 +222,7 @@ function windows() {
   const standing = (window) =>
     !!window && !!visible(window) && !minimized(window) && !cloaked(window);
   let pinned = false;
+  let button = mainButton(false);
   const affinity = lib.func(
     "int GetWindowDisplayAffinity(void *, _Out_ uint32_t *)",
   );
@@ -452,6 +455,37 @@ function windows() {
       }
       const size = events.length / 40;
       if (send(size, events, 40) !== size) throw Error(blocked);
+    },
+    // The top-level window at a point, or null.
+    rootAt(p) {
+      const window = windowAt(p);
+      return window ? ancestor(window, 2 /* GA_ROOT */) : null;
+    },
+    // Press the main button for a drag that will go to `end`. It carries its
+    // own position. Buttons can be swapped meanwhile, so remember which one.
+    hold(p, end) {
+      const area = [76, 77, 78, 79].map((index) => metric(index));
+      button = mainButton(!!metric(23 /* SWAPBUTTON */));
+      const events = windowsClick(p, area, button.down, 1);
+      mayUse(active(), windowAt(p), windowAt(end));
+      // Without the last event, which lets go.
+      if (send(2, events, 40) !== 2) throw Error(blocked);
+    },
+    // Is it up? Windows can drop input without a word.
+    letGo() {
+      const event = Buffer.alloc(40);
+      event.writeUInt32LE(button.up, 20);
+      return send(1, event, 40) === 1 && !this.holding();
+    },
+    // Windows doesn't say while an app with more rights is in front. Nothing
+    // can let go of the button then, so it counts as down.
+    holding() {
+      try {
+        mayUse(active());
+      } catch {
+        return true;
+      }
+      return held(button.key) < 0;
     },
     scroll(dy) {
       mayUse(active(), windowAt(this.cursorPixels()));

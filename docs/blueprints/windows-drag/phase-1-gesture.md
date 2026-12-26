@@ -119,12 +119,37 @@ UAT: none (runs in the last phase)
 
 | Step | What differed | What you did | Intent still met? |
 |---|---|---|---|
+| 1 | `npm run smoke` failed 3 of 3 times before any edit. Windows didn't give a window the keyboard, or the test saw typing. | Recorded it as pre-existing. In Validate, compared it with the untouched commit. | Yes |
+| 1 | This PC has Node 26.15. `AGENTS.md` asks for Node 24. | Used Node 26.15 for every check. | Yes |
+| 2 | The pin (R2), the time limit (R3) and the wait (R8) are part of the smallest safe gesture. | Built them in step 2, so their step 3 tests passed at once. | Yes |
+| 2 | Resizing a window blocks the process that owns it. | The real script shows its window in one process and drags from another. | Yes |
+| 2 | The first real run stopped on a script error, before any input. | Fixed the script and asked again. | Yes |
+| 4 | `hold(point)` sees only the start, but R7 covers both ends. | It is `hold(point, end)`. It checks the rights at both ends right before the press. | Yes |
+| 4 | `holding()` can't notice a right click, or a second press of the main button. | The gesture also compares `driver.clicks()`, which exists already. | Yes |
+| 4 | R10 needs something that `will-quit` can call without waiting. | Added `Pointer.letGo()`. It goes back to the start and tries the release once. | Yes |
+| 4 | R9 names `test/input-guard.test.js`, but the button choice was in the driver. | Added `mainButton(swapped)` to `app/input-guard.js`. | Yes |
+| 4 | The fake `SendInput` in `test/windows-rights.test.js` kept events that weren't sent. | It now keeps only the sent ones. No existing check changed. | Yes |
 
 ## Verification
 
 | Item | Result (pass, fail, not checked, waiting for user) | Evidence |
 |---|---|---|
+| R1, I3 | pass | `pointer.test.js`: one press, points on the line, one release. `windows-drag` counts 1 press and 1 release in each drag. |
+| R2, G9 (part) | pass | `pointer.test.js`. `windows-drag`: with a pushed mouse, the path is off by at most 0.8 pixels. |
+| R3, G9 (part) | pass | `pointer.test.js`, also with a 400 ms stall. `windows-drag`: longest hold 518 ms. |
+| R4, G4 (part) | pass | `pointer.test.js`. `windows-drag`: slowest release 50 ms after Stop, and 5 of 5 items stayed in place. A window behind another came forward and the drag went on. |
+| R5, G5 (part) | pass | `pointer.test.js`. `windows-drag`: stayed at 158, 186 with the button up. |
+| R6, G6, I2 | pass | `pointer.test.js` with a fake refusal. `windows-rights.test.js`: a dropped release isn't taken for one. |
+| R7 | pass | `windows-rights.test.js`: nothing sent with such an app at the start, at the end or in front. |
+| R8 | pass | `pointer.test.js` |
+| R9, G11 (part) | pass | `input-guard.test.js` and `windows-rights.test.js`. Not tried with really swapped buttons. |
+| R10, I2 | pass | `pointer.test.js`. Not tried by quitting the real app during a drag. |
+| R11, I1 | pass | `node --test`: 1,865 pass, 10 skipped, 0 fail. Baseline: 1,850 pass, 10 skipped, 0 fail. |
+| G2 (part) | pass | `windows-drag`: slider at 80, text "across these" selected, width 700 to 580, item dropped once. |
+| Done check: prettier | pass | All matched files use Prettier code style |
+| Done check: `windows-drag` | pass | Exit 0, with consent |
+| Done check: `npm run smoke` | fail | "Timeout waiting for a click on the bar". The untouched commit fails at the same step, 3 of 3 times. Step 1 recorded other focus failures, so this one isn't exempt. A temporary copy with this change that skipped only that step passed to the end, including quitting. |
 
 ## Progress
 
-- <date>: <done, next>
+- 2026-12-26: Steps 1 to 5 done. Next: one `npm run smoke` that passes on a PC where Windows gives the test window the keyboard, then phase 2.

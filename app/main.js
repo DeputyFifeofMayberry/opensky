@@ -4408,6 +4408,7 @@ else
     });
   });
 app.on("will-quit", () => {
+  pointer.letGo();
   cleanup();
   globalShortcut.unregisterAll();
 });

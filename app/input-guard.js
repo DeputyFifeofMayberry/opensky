@@ -134,6 +134,12 @@ function windowsClick({ x, y }, [left, top, width, height], flag, count) {
   return events;
 }
 
+// The main button, for a program that holds it: what to send, and the key that
+// tells if it's down. With swapped buttons, Windows also swaps what is sent.
+function mainButton(swapped) {
+  return swapped ? { down: 8, up: 16, key: 2 } : { down: 2, up: 4, key: 1 };
+}
+
 // Counts how often a mouse button went down, whoever asks about it. Windows says
 // once if a button was pressed since the last look, even if it's up again.
 function countPresses(read) {
@@ -305,6 +311,7 @@ module.exports = {
   windowsKeyboard,
   windowsTyping,
   windowsClick,
+  mainButton,
   countPresses,
   countStrokes,
   foreground,

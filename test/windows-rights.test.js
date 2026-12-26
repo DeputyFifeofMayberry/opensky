@@ -15,7 +15,7 @@ const levels = {
   // On-screen keyboards and screen readers have a little more than normal.
   503: normal + 0x10,
 };
-let front, below, moves, sent, wheels, asked, swapped;
+let front, below, moves, sent, wheels, asked, swapped, ends, buttons;
 const open = new Set();
 beforeEach(() => {
   front = 11;
@@ -25,13 +25,15 @@ beforeEach(() => {
   wheels = [];
   asked = [];
   swapped = 0;
+  ends = {};
+  buttons = new Set();
   open.clear();
 });
 const calls = {
   GetForegroundWindow: () => front,
   WindowFromPoint(point) {
     asked.push(point);
-    return below;
+    return ends[Number(BigInt.asIntN(32, point))] ?? below;
   },
   GetWindowThreadProcessId(window, out) {
     out?.writeUInt32LE(owners[window] ?? 0);
@@ -47,7 +49,7 @@ const calls = {
   },
   // Windows says that all of it arrived, even where it drops everything.
   SendInput(count, input) {
-    sent.push(Buffer.from(input));
+    sent.push(Buffer.from(input.subarray(0, count * 40)));
     return count;
   },
   mouse_event: (...event) => wheels.push(event),
@@ -72,7 +74,8 @@ const calls = {
   CloseHandle: (handle) => open.delete(handle),
   GetKeyboardLayout: () => 1,
   MapVirtualKeyExW: () => 30,
-  GetAsyncKeyState: () => 0,
+  GetAsyncKeyState: (key) => (buttons.has(key) ? -32768 : 0),
+  GetAncestor: (window, kind) => (kind === 2 ? window : null),
   GetClassNameW: () => 0,
   GetGUIThreadInfo: () => 0,
 };
@@ -192,4 +195,63 @@ test("a click stays a click when the mouse buttons are swapped", () => {
   assert.deepEqual(flags("left", 1), right);
   assert.deepEqual(flags("left", 2), [...right, ...right]);
   assert.deepEqual(flags("right", 1), left);
+});
+
+const goal = { x: 300, y: 200 };
+const inputs = () =>
+  sent.flatMap((events) =>
+    Array.from({ length: events.length / 40 }, (_, i) =>
+      events.readUInt32LE(i * 40 + 20),
+    ),
+  );
+
+test("a drag presses nothing if the app at either end may do more", () => {
+  for (const [x, window] of [
+    [spot.x, 12],
+    [goal.x, 12],
+    [goal.x, 13],
+  ]) {
+    ends = { [x]: window };
+    assert.throws(() => driver.hold(spot, goal), blocked);
+  }
+  ends = {};
+  front = 12;
+  assert.throws(() => driver.hold(spot, goal), blocked);
+  assert.deepEqual(sent, []);
+  assert.equal(open.size, 0, "nothing stays open");
+  assert.equal(driver.rootAt(goal), 11);
+});
+
+test("a drag holds and lets go of the main button, also when they’re swapped", () => {
+  for (const [swap, down, up, key] of [
+    [0, 2, 4, 1],
+    [1, 8, 16, 2],
+  ]) {
+    sent = [];
+    swapped = swap;
+    driver.hold(spot, goal);
+    buttons = new Set([key]);
+    assert.equal(driver.holding(), true);
+    // Swapping them during the drag doesn't change which one is down.
+    swapped = 1 - swap;
+    assert.equal(driver.holding(), true);
+    buttons.clear();
+    assert.equal(driver.letGo(), true);
+    assert.deepEqual(inputs(), [0xc001, down, up]);
+  }
+});
+
+test("a release that didn’t arrive isn’t taken for one", () => {
+  driver.hold(spot, goal);
+  // The button is still down afterwards.
+  buttons.add(1);
+  assert.equal(driver.letGo(), false);
+  buttons.clear();
+  // Windows drops it without a word, and doesn't say what is down either.
+  front = 12;
+  assert.equal(driver.holding(), true);
+  assert.equal(driver.letGo(), false);
+  front = 11;
+  assert.equal(driver.holding(), false);
+  assert.equal(driver.letGo(), true);
 });
