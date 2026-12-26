@@ -1,11 +1,12 @@
 // Keeps the installed Windows app equal to this fork.
 //   node scripts/fork.js          compare upstream, this branch and the installed app
-//   node scripts/fork.js update   sync main, merge upstream, test, build and install
+//   node scripts/fork.js update   merge upstream into dev, test, build and install
 //   node scripts/fork.js build    only build and check an installer
 //   node scripts/fork.js install  only run that installer
 // Each step has to pass before the next one, so a failure leaves the installed
 // app alone. Claude Code resolves conflicts, and the tests decide if that's good
-// enough. Only main is pushed, because it's an exact copy of upstream.
+// enough. Work happens on dev. master is the commit that was last installed, and
+// only master is pushed.
 const { execFileSync, execSync } = require("node:child_process");
 const {
   existsSync,
@@ -136,16 +137,14 @@ function install() {
       ![version, before].some((kept) => name.includes(kept + "-"))
     )
       rmSync(join(dist, name));
+  release();
 }
 
-// main never has commits of its own, so this can only move it forward.
-function syncMain() {
-  if (git("branch", "--show-current") === "main")
-    throw Error("main only follows upstream. Switch to your own branch first.");
-  git("fetch", "--quiet", "--all");
-  git("fetch", "--quiet", "upstream", "main:main");
-  if (git("rev-parse", "main") !== git("rev-parse", "origin/main"))
-    git("push", "--quiet", "origin", "main");
+// Without a plus sign, both commands can only move master forward.
+function release() {
+  if (git("rev-parse", "HEAD") !== git("rev-parse", "master"))
+    git("fetch", "--quiet", ".", "HEAD:master");
+  git("push", "--quiet", "origin", "master");
 }
 
 const lines = (text) => text.split("\n").filter(Boolean);
@@ -237,7 +236,9 @@ function merge() {
 
 async function update() {
   clean();
-  syncMain();
+  if (git("branch", "--show-current") !== "dev")
+    throw Error("Updates go into dev. Run: git switch dev");
+  git("fetch", "--quiet", "--all");
   const before = git("rev-parse", "HEAD");
   merge();
   if (installed() !== current()) {
@@ -252,7 +253,7 @@ async function update() {
   status();
 }
 
-module.exports = { forkVersion, merge, syncMain };
+module.exports = { forkVersion, merge, release };
 if (require.main === module) {
   const commands = { status, update, build, install };
   const command = commands[process.argv[2] ?? "status"];
