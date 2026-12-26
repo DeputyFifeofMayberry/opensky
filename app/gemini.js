@@ -5,13 +5,22 @@ const {
   local,
   modelTool,
   modelSteps,
+  InvalidPlan,
+  usesReference,
   oneAtATime,
   maxRounds,
   longPause,
 } = require("./commands");
 const { matchLabel, readWords } = require("./pointing");
 const { isLoud } = require("./speech");
-const { google, router, nextStep, spokenAgain } = require("./gemini-wire");
+const {
+  google,
+  router,
+  nextStep,
+  nothingRan,
+  spokenAgain,
+} = require("./gemini-wire");
+const { whyNot } = require("./realtime");
 const { liveModels } = require("./providers");
 const { googleLocationError } = require("./trouble");
 const { ProxiedSocket } = require("./proxy");
@@ -379,7 +388,7 @@ class Gemini {
   }
   // Only constrain the next tool call. A transcript never triggers input by itself.
   expect(turn, raw) {
-    if (turn.rounds || typeof raw !== "string") return;
+    if (turn.planned || typeof raw !== "string") return;
     const text = raw
       .trim()
       .replace(/[.!?]+$/, "")
@@ -489,6 +498,15 @@ class Gemini {
       const lost = this.direct && !turn.answered;
       if (turn.heard?.trim()) turn.asked ??= spokenAgain;
       if (lost && turn.asked && turn.again < 2) return this.again(turn);
+      if (!lost && !turn.reply.trim()) {
+        // The rejected step is still missing, so silence isn't the end.
+        if (turn.slip) throw turn.slip;
+        if (!this.direct && !turn.acted && turn.asked)
+          return this.correct(
+            turn,
+            new InvalidPlan("No answer from this model.", "It was empty."),
+          );
+      }
       turn.controller.abort();
       this.turn = null;
       clearTimeout(this.timer);
@@ -512,15 +530,58 @@ class Gemini {
   async again(turn) {
     turn.again++;
     this.deadline(turn);
-    const view = await this.look(turn);
+    const view = await this.lookAgain(turn);
     if (!view) return;
-    // The next answer is about this picture, not about the one at the start.
-    turn.observed = true;
-    turn.requestFrame = turn.requestVersion = undefined;
-    this.expect(turn, turn.heard ?? turn.asked);
     const { hint, data } = view;
     const text = hint ? hint + "\n" + turn.asked : turn.asked;
     for (const message of this.wire.text(text, data)) this.send(message);
+  }
+  // The next answer is about this picture, not about the one at the start.
+  async lookAgain(turn) {
+    const view = await this.look(turn);
+    if (!view) return;
+    turn.observed = true;
+    turn.requestFrame = turn.requestVersion = undefined;
+    this.expect(turn, turn.heard ?? turn.asked);
+    return view;
+  }
+  // Nothing in this reply ran. Say why, and let the AI try once more on a new
+  // picture. The session stays open.
+  async correct(turn, slip, calls = []) {
+    turn.rounds += calls.length || 1;
+    if (turn.rounds > maxRounds) throw Error(longPause);
+    turn.slip = slip;
+    // Until the new picture is there, no other call can run.
+    turn.pending = new Set(calls.map(({ id }) => id));
+    for (const { id } of calls) this.seen.add(id);
+    // Google still closes the turn with the rejected call.
+    turn.toolTurn = this.direct;
+    turn.reply = "";
+    turn.written = turn.splits = undefined;
+    this.deadline(turn);
+    let view;
+    try {
+      view = await this.lookAgain(turn);
+    } catch (e) {
+      if (this.turn === turn) throw e;
+    }
+    if (!view) return;
+    turn.pending = null;
+    this.deadline(turn);
+    turn.answered = false;
+    turn.handed = turn.toolTurn;
+    const { hint, data } = view;
+    const output = "Nothing ran. " + whyNot(slip);
+    const add = hint ? "\n" + hint : "";
+    const results = calls.map(({ id, name }, i) => ({
+      id,
+      name,
+      response: { output: i < calls.length - 1 ? output : output + add },
+    }));
+    for (const message of calls.length
+      ? this.wire.results(results, data, false, nothingRan)
+      : this.wire.text(output + " Do what I asked, or answer." + add, data))
+      this.send(message);
   }
   renewIfIdle() {
     if (!this.renew || this.turn || this.speaking || this.closed) return;
@@ -531,10 +592,16 @@ class Gemini {
   async execute(turn, calls) {
     if (calls.every((c) => this.seen.has(c.id))) return;
     const single = !!(turn.builtin || turn.target);
-    if (single && turn.pending) return;
+    // The rest of a rejected reply can come after its correction was sent.
+    // Google closes that turn before it answers the correction.
+    const rejected = turn.slip && (turn.pending || turn.toolTurn);
+    if (single && turn.pending && !rejected) return;
     // It can also send the next call while the first one still runs. The result
     // of the first one brings the new picture.
-    if (turn.pending && this.bind && turn.rounds + calls.length <= maxRounds) {
+    if (
+      (rejected || (turn.pending && this.bind)) &&
+      turn.rounds + calls.length <= maxRounds
+    ) {
       const early = calls.filter(({ id }) => id && !this.seen.has(id));
       turn.rounds += early.length;
       for (const { id } of early) this.seen.add(id);
@@ -550,18 +617,11 @@ class Gemini {
     if (turn.pending) throw Error("Paused. Ask to continue.");
     if (turn.rounds + calls.length > maxRounds) throw Error(longPause);
     const ids = new Set();
-    const batches = calls.map((c) => {
-      if (
-        c.name !== "desktop" ||
-        typeof c.id !== "string" ||
-        !c.id ||
-        ids.has(c.id) ||
-        this.seen.has(c.id)
-      )
+    for (const { id } of calls) {
+      if (typeof id !== "string" || !id || ids.has(id) || this.seen.has(id))
         throw Error("Invalid Gemini Live tool call.");
-      ids.add(c.id);
-      return modelSteps(c.args?.steps, this, single ? null : turn.invoke);
-    });
+      ids.add(id);
+    }
     if (!this.screen.previous)
       throw Error("Waiting for a screen image. Retry your request.");
     if (
@@ -569,6 +629,31 @@ class Gemini {
       turn.requestVersion !== this.screen.displayVersion()
     )
       throw Error("Paused · The target changed. Ask again.");
+    let batches;
+    try {
+      batches = calls.map(({ name, args }) => {
+        if (name !== "desktop")
+          throw new InvalidPlan(
+            "Invalid Gemini Live tool call.",
+            "Only use the desktop tool.",
+          );
+        return modelSteps(args?.steps, this, single ? null : turn.invoke);
+      });
+    } catch (error) {
+      const reference = calls.some(
+        ({ args }) =>
+          Array.isArray(args?.steps) && args.steps.some(usesReference),
+      );
+      // An open turn already had a call that ran.
+      if (
+        turn.slip ||
+        turn.toolTurn ||
+        reference ||
+        !(error instanceof InvalidPlan)
+      )
+        throw error;
+      return this.correct(turn, error, calls);
+    }
     if (single) {
       const first = batches[0][0];
       if (turn.builtin) {
@@ -602,6 +687,8 @@ class Gemini {
     turn.pending = ids;
     turn.toolTurn = this.direct;
     turn.rounds += calls.length;
+    turn.planned = true;
+    turn.slip = null;
     for (const id of ids) this.seen.add(id);
     const results = [];
     try {
@@ -639,7 +726,7 @@ class Gemini {
           // Nothing ran, so it isn't done, and the same call isn't a repeat.
           if (single) throw Error("Paused · The target changed. Ask again.");
           turn.previous = null;
-        }
+        } else if (!skip) turn.acted = true;
         results.push({
           id: calls[i].id,
           name: "desktop",

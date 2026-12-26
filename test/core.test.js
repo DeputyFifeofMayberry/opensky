@@ -261,11 +261,18 @@ test("Realtime rejects a missing effect before the first action", async () => {
   const { client, ws, events } = setup();
   ws.open();
   await client.ask("inspect");
-  const batch = done(1, [
-    { action: "scroll", dy: 100, effect: "none" },
-    { action: "click" },
-  ]);
-  await assert.rejects(client.receive(batch), /invalid response/);
+  const batch = (id) => {
+    const reply = done(1, [
+      { action: "scroll", dy: 100, effect: "none" },
+      { action: "click" },
+    ]);
+    reply.response.output[0].call_id = id;
+    return reply;
+  };
+  // The AI may correct it once. Two in a row stop the request.
+  await client.receive(batch("first"));
+  assert.equal(events.filter(Array.isArray).length, 0);
+  await assert.rejects(client.receive(batch("second")), /invalid response/);
   assert.equal(events.filter(Array.isArray).length, 0);
 });
 test("Realtime validates a whole completed group and rejects replayed tool IDs", async () => {

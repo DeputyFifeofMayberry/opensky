@@ -43,7 +43,7 @@ Opensky can click and type in apps with your desktop permissions. A model can mi
 | Gemini Live · Google AI Studio | Google receives your microphone audio and updates from your selected screen throughout a listening session. |
 | Gemini Live · OpenRouter | OpenRouter and Google receive the same kinds of audio and screen updates. |
 
-If an AI behind an API key or your own server sends a reply that Opensky can’t use, Opensky can send that same view to the same service once more to ask for a correction. This can happen more than once in a request, but never twice in a row.
+If an AI behind an API key or your own server sends a reply that Opensky can’t use, Opensky can send that same view to the same service once more to ask for a correction. This can happen more than once in a request, but never twice in a row. In a live conversation, the AI gets a new picture instead.
 
 ### Custom gateways
 
@@ -147,7 +147,7 @@ Opensky decides on this computer, using:
 - the app in front. Return runs a command in a terminal and sends a message in a chat app
 - the key, such as Delete in File Explorer or Command + Delete
 
-A model must also say what each step causes. If any step omits that information or names an unknown effect, Opensky rejects the whole group before acting. ChatGPT, the private AI, an AI behind an API key or your own server can then send one corrected group, which goes through every check again. A declared effect can only add a question. Opensky still checks the app and the control independently.
+A model must also say what each step causes. If any step omits that information or names an unknown effect, Opensky rejects the whole group before acting. The AI can then send one corrected group, which goes through every check again. A declared effect can only add a question. Opensky still checks the app and the control independently.
 
 **This can still miss something.** A page can give a button a harmless name, or draw one Opensky can’t read. If it can’t read the button, a model that was tricked by the page could call the click harmless. **Every click and keystroke** asks before each click, text entry, recording, copied screen region and most shortcuts. Use it for anything sensitive. **Never** turns the questions off. A misread request or malicious page could then trigger an action you didn’t intend.
 

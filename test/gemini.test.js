@@ -428,9 +428,14 @@ test("an invalid later call prevents the entire group from running", async (t) =
     },
   });
   await flush();
-  assert.deepEqual(actions, []);
-  assert.match(errors[0], /Unsupported action/);
-  assert.equal(ws.readyState, 3);
+  assert.deepEqual([actions, errors], [[], []]);
+  assert.deepEqual(
+    results(ws).map((r) => r.id),
+    ["one", "two"],
+  );
+  for (const { response } of results(ws))
+    assert.match(response.output, /^Nothing ran\. Unsupported action\./);
+  assert.equal(ws.readyState, 1);
 });
 test("Gemini rejects an unknown effect before the first action", async (t) => {
   const { bot, actions, errors } = setup(t);
@@ -443,8 +448,8 @@ test("Gemini rejects an unknown effect before the first action", async (t) => {
     },
   });
   await flush();
-  assert.deepEqual(actions, []);
-  assert.match(errors[0], /invalid response/);
+  assert.deepEqual([actions, errors], [[], []]);
+  assert.match(results(ws)[0].response.output, /every step an effect/);
 });
 test("Windows typing pauses spare the live deadline only during input", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -874,18 +879,23 @@ test("an exact new tab transcript permits one open shortcut and preserves review
 
 test("a different action or invalid later step cannot open a tab", async (t) => {
   const open = { action: "press", text: "primary+t", effect: "none" };
-  for (const [steps, error] of [
-    [[{ action: "click", x: 10, y: 20, effect: "none" }], /did not match/],
-    [[open, { ...open, effect: "unknown" }], /invalid response/],
-  ]) {
-    const { bot, actions } = setup(t);
+  const other = [{ action: "click", x: 10, y: 20, effect: "none" }];
+  const invalid = [open, { ...open, effect: "unknown" }];
+  for (const plans of [[other], [invalid, other], [invalid, invalid]]) {
+    const { bot, actions, answers } = setup(t);
     await start(bot);
     await bot.ask("Open new tab");
+    const last = plans.pop();
+    for (const steps of plans) {
+      await bot.receive({ calls: [{ ...call, args: { steps } }] });
+      await bot.receive({ done: true });
+    }
+    // The correction has the same limits as the first call.
     await assert.rejects(
-      bot.receive({ calls: [{ ...call, args: { steps } }] }),
-      error,
+      bot.receive({ calls: [{ ...call, id: "last", args: { steps: last } }] }),
+      last === other ? /did not match/ : /invalid response/,
     );
-    assert.deepEqual(actions, []);
+    assert.deepEqual([actions, answers], [[], []]);
   }
 });
 
@@ -1631,4 +1641,416 @@ test("Gemini pauses after 20 rounds instead of calling it a failure", async (t) 
   }
   assert.equal(actions.length, 20);
   assert.deepEqual(errors, [longPause]);
+});
+
+// The same exchange over both protocols.
+const click = (x) => ({ action: "click", effect: "none", x, y: 5 });
+const plan = (id, steps, name = "desktop") => ({ id, name, args: { steps } });
+const popup = (message) =>
+  trouble(message, { connection: "gemini", platform: "win32", tr: (s) => s })
+    .id;
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await flush();
+};
+function exchange(bot, ws) {
+  return {
+    async calls(...calls) {
+      if (bot.direct) {
+        ws.message({ toolCall: { functionCalls: calls } });
+        // Google closes the turn that asked for the steps on its own.
+        ws.message({ serverContent: { turnComplete: true } });
+      } else
+        ws.message({
+          type: "response.done",
+          response: {
+            status: "completed",
+            output: calls.map(({ id, name, args }) => ({
+              type: "function_call",
+              status: "completed",
+              call_id: id,
+              name,
+              arguments: typeof args === "string" ? args : JSON.stringify(args),
+            })),
+          },
+        });
+      await settle();
+    },
+    async says(text) {
+      if (bot.direct)
+        ws.message({
+          serverContent: {
+            ...(text ? { outputTranscription: { text } } : {}),
+            turnComplete: true,
+          },
+        });
+      else {
+        if (text)
+          ws.message({ type: "response.output_text.delta", delta: text });
+        ws.message({
+          type: "response.done",
+          response: { status: "completed" },
+        });
+      }
+      await settle();
+    },
+    // What each call heard back.
+    heard: () =>
+      ws.sent.flatMap((m) =>
+        m.toolResponse
+          ? m.toolResponse.functionResponses.map((r) => [
+              r.id,
+              r.response.output,
+            ])
+          : m.item?.type === "function_call_output"
+            ? [[m.item.call_id, m.item.output]]
+            : [],
+      ),
+  };
+}
+
+for (const provider of ["gemini", "routerlive"]) {
+  test(`${provider} can correct every rejected plan that follows a usable one`, async (t) => {
+    let frames = 0;
+    const acted = [];
+    const { bot, answers, errors } = setup(t, provider, {
+      frame: async () => image + Buffer.from("s" + ++frames).toString("base64"),
+      bind: (frame) => async (steps) => void acted.push([frame, steps[0].x]),
+    });
+    const ws = await start(bot);
+    // Only the pictures' own order matters here, not the pace of the upload.
+    Object.defineProperty(bot.screen, "lastSent", {
+      get: () => -Infinity,
+      set() {},
+    });
+    await bot.ask("Click Save");
+    const ai = exchange(bot, ws);
+    for (const [i, x] of [1920, 100, 300, 1920, 500].entries())
+      await ai.calls(plan("call-" + i, [click(x)]));
+    assert.deepEqual([errors, answers], [[], []]);
+    await ai.says("Saved");
+    assert.deepEqual([answers, errors], [["Saved"], []]);
+    assert.deepEqual(
+      acted.map(([, x]) => x),
+      [100, 300, 500],
+    );
+    // Each correction was made with a new picture.
+    const pictures = acted.map(([frame]) => atob(frame.slice(image.length)));
+    assert.deepEqual(pictures, ["s2", "s3", "s5"]);
+    assert.equal(ws.readyState, 1);
+    assert.deepEqual(
+      ai.heard().map(([id, text]) => [id, /^Nothing ran\./.test(text)]),
+      [0, 1, 2, 3, 4].map((i) => ["call-" + i, i === 0 || i === 3]),
+    );
+  });
+
+  test(`${provider} can correct a call that can’t be used once`, async (t) => {
+    for (const slip of [
+      [plan("bad", [click(1920)])],
+      [plan("bad", [{ ...click(5), effect: undefined }])],
+      [plan("bad", undefined)],
+      [plan("bad", [click(5), click(1920)])],
+      [plan("bad", [click(5)], "private_tool")],
+      [plan("fine", [click(5)]), plan("bad", [click(5)], "private_tool")],
+      [plan("fine", [click(5)]), plan("bad", "private text")],
+      ...(provider === "routerlive"
+        ? [[{ id: "bad", name: "desktop", args: '{"private' }]]
+        : []),
+    ]) {
+      const again = slip.map((c) => ({ ...c, id: c.id + "-again" }));
+      for (const second of [[plan("good", [click(7)])], again]) {
+        const { bot, actions, answers, errors } = setup(t, provider);
+        const ws = await start(bot);
+        await bot.ask("Click Save");
+        const ai = exchange(bot, ws);
+        await ai.calls(...slip);
+        assert.deepEqual([actions, answers, errors], [[], [], []]);
+        const heard = ai.heard();
+        assert.deepEqual(
+          heard.map(([id]) => id),
+          slip.map(({ id }) => id),
+        );
+        for (const [, text] of heard) {
+          assert.match(text, /^Nothing ran\. \S+/);
+          assert.doesNotMatch(text, /private/);
+        }
+        await ai.calls(...second);
+        if (second === again) {
+          assert.deepEqual([actions, answers], [[], []]);
+          assert.equal(errors.length, 1);
+          assert.equal(ws.readyState, 3);
+          if (!slip.some(({ name }) => name === "private_tool"))
+            assert.equal(popup(errors[0]), "unusable");
+          continue;
+        }
+        await ai.says("Saved");
+        assert.deepEqual(
+          [actions, answers, errors],
+          [[[click(7)]], ["Saved"], []],
+        );
+      }
+    }
+  });
+
+  test(`${provider} never corrects a used or missing ID or an unknown control`, async (t) => {
+    const ref = {
+      action: "click_control",
+      ref: "c111111111111-1",
+      effect: "none",
+    };
+    for (const calls of [
+      [plan("one", [click(1920)])],
+      [plan("", [click(1920)])],
+      [plan(undefined, [click(1920)])],
+      [plan("two", [ref])],
+      [plan("two", [click(1920)]), plan("three", [ref])],
+      [plan("two", [click(1920)]), plan("two", [click(5)])],
+    ]) {
+      const { bot, actions, errors } = setup(t, provider);
+      const ws = await start(bot);
+      await bot.ask("Click Save");
+      const ai = exchange(bot, ws);
+      await ai.calls(plan("one", [click(5)]));
+      const sent = ws.sent.length;
+      await ai.calls(
+        ...calls,
+        ...(calls[0].id === "one" ? [plan("x", [])] : []),
+      );
+      assert.deepEqual([actions, errors.length], [[[click(5)]], 1]);
+      assert.equal(ws.sent.length, sent);
+    }
+  });
+
+  test(`Stop, new speech or a new request discards a ${provider} correction`, async (t) => {
+    for (const stop of [
+      (bot) => bot.interrupt(),
+      (bot, ws) =>
+        ws.message(
+          bot.direct
+            ? { voiceActivity: { type: "ACTIVITY_START" } }
+            : { type: "input_audio_buffer.speech_started" },
+        ),
+      (bot) => void bot.ask("Something else"),
+      ...(provider === "gemini"
+        ? [(_, ws) => ws.message({ toolCallCancellation: { ids: ["bad"] } })]
+        : []),
+    ]) {
+      const held = Promise.withResolvers();
+      let looks = 0;
+      const { bot, actions, errors } = setup(t, provider, {
+        observe: async () => {
+          if (++looks === 2) await held.promise;
+          return "";
+        },
+      });
+      const ws = await start(bot);
+      await bot.ask("Click Save");
+      const ai = exchange(bot, ws);
+      await ai.calls(plan("bad", [click(1920)]));
+      stop(bot, ws);
+      held.resolve();
+      await settle();
+      assert.deepEqual(ai.heard(), []);
+      if (ws.readyState === 1 && !bot.turn)
+        await ai.calls(plan("late", [click(7)]));
+      assert.deepEqual([actions, errors], [[], []]);
+    }
+  });
+
+  test(`${provider} corrections count toward the 20 rounds`, async (t) => {
+    const { bot, actions, errors } = setup(t, provider);
+    const ws = await start(bot);
+    await bot.ask("Play the game");
+    const ai = exchange(bot, ws);
+    for (let i = 0; i <= 20; i++)
+      await ai.calls(plan("call-" + i, [click(i % 2 ? i : 1920)]));
+    assert.equal(actions.length, 10);
+    assert.deepEqual(errors, [longPause]);
+  });
+
+  test(`a corrected pointing request on ${provider} can still only draw a marker`, async (t) => {
+    const run = async (steps) => {
+      const all = setup(t, provider);
+      all.bot.readWords = async () => null;
+      const ws = await start(all.bot);
+      await all.bot.ask("Point to Save");
+      const ai = exchange(all.bot, ws);
+      await ai.calls(plan("bad", [{ ...label[0], x: 1920 }]));
+      await ai.calls(plan("next", steps));
+      return all;
+    };
+    const marked = await run(label);
+    assert.deepEqual(
+      [marked.actions, marked.answers],
+      [[label], ["Marked · Save"]],
+    );
+    const clicked = await run([click(5)]);
+    assert.deepEqual([clicked.actions, clicked.errors.length], [[], 1]);
+  });
+}
+
+test("a Gemini correction starts the 30 seconds again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { bot, errors } = setup(t);
+  const ws = await start(bot);
+  await bot.ask("Click Save");
+  t.mock.timers.tick(29000);
+  await exchange(bot, ws).calls(plan("bad", [click(1920)]));
+  t.mock.timers.tick(29000);
+  assert.deepEqual(errors, []);
+  t.mock.timers.tick(2000);
+  assert.match(errors[0], /timed out/);
+});
+
+test("Google asks for a lost answer after a correction, and never says Done", async (t) => {
+  const { bot, actions, answers, errors } = setup(t);
+  const ws = await start(bot);
+  await bot.ask("Click Save");
+  const ai = exchange(bot, ws);
+  await ai.calls(plan("bad", [click(1920)]));
+  for (let i = 0; i < 3; i++) await ai.says("");
+  assert.deepEqual([actions, errors], [[], []]);
+  assert.deepEqual(answers, ["Paused. Ask to continue."]);
+});
+
+test("OpenRouter asks again after an empty answer, unless a step ran", async (t) => {
+  const run = async (...replies) => {
+    const all = setup(t, "routerlive");
+    const ws = await start(all.bot);
+    await all.bot.ask("Click Save");
+    const ai = exchange(all.bot, ws);
+    for (const [i, x] of replies.entries())
+      await (x ? ai.calls(plan("call-" + i, [click(x)])) : ai.says(""));
+    return { ...all, ai };
+  };
+  const fixed = await run(0, 7);
+  await fixed.ai.says("Saved");
+  assert.deepEqual([fixed.actions, fixed.answers], [[[click(7)]], ["Saved"]]);
+  const done = await run(7, 0);
+  assert.deepEqual([done.answers, done.errors], [["Done"], []]);
+  for (const replies of [
+    [0, 0],
+    [1920, 0],
+    [7, 1920, 0],
+  ]) {
+    const { answers, errors } = await run(...replies);
+    assert.deepEqual([answers, errors.map(popup)], [[], ["unusable"]]);
+  }
+});
+
+test("a changed screen ends a spoken request instead of correcting it", async (t) => {
+  let version = 1;
+  const { bot, actions, errors } = setup(t, "gemini", {
+    displayVersion: () => version,
+  });
+  const ws = await start(bot);
+  bot.audio(Buffer.alloc(640));
+  await flush();
+  ws.message({ voiceActivity: { type: "ACTIVITY_END" } });
+  version++;
+  await exchange(bot, ws).calls(plan("bad", [click(1920)]));
+  assert.deepEqual(actions, []);
+  assert.match(errors[0], /target changed/);
+});
+
+test("a correction of a spoken command still follows its words", async (t) => {
+  const { bot, actions, answers } = setup(t);
+  const ws = await start(bot);
+  bot.audio(Buffer.alloc(640));
+  await flush();
+  const ai = exchange(bot, ws);
+  ws.message({ serverContent: { inputTranscription: { text: "Open a" } } });
+  await ai.calls(
+    plan("bad", [{ action: "press", text: "f99", effect: "none" }]),
+  );
+  // The rest of the words can come after the first call.
+  ws.message({ serverContent: { inputTranscription: { text: " new tab." } } });
+  await ai.calls(
+    plan("good", [{ action: "press", text: "primary+w", effect: "none" }]),
+  );
+  assert.deepEqual(actions, [[{ action: "press", text: "primary+t" }]]);
+  assert.deepEqual(answers, ["Done"]);
+});
+
+test("a later call from a rejected Google reply never runs, whenever it arrives", async (t) => {
+  for (const request of ["Click Save", "Open new tab"])
+    for (const late of [false, true])
+      for (const x of [5, 1920]) {
+        const { bot, actions, errors } = setup(t);
+        const ws = await start(bot);
+        await bot.ask(request);
+        const ai = exchange(bot, ws);
+        ws.message({
+          toolCall: { functionCalls: [plan("bad", [click(1920)])] },
+        });
+        if (late) await settle();
+        ws.message({ toolCall: { functionCalls: [plan("rest", [click(x)])] } });
+        await settle();
+        assert.deepEqual([actions, errors], [[], []]);
+        const heard = ai.heard();
+        assert.deepEqual(heard.map(([id]) => id).sort(), ["bad", "rest"]);
+        assert.match(heard.find(([id]) => id === "rest")[1], /^Not sent\./);
+        ws.message({ serverContent: { turnComplete: true } });
+        const good =
+          request === "Click Save"
+            ? click(6)
+            : { action: "press", text: "primary+t", effect: "none" };
+        await ai.calls(plan("good", [good]));
+        assert.equal(actions.length, 1);
+        assert.deepEqual(errors, []);
+      }
+});
+
+test("Google gets no correction after a call from the same reply ran", async (t) => {
+  const { bot, actions, errors } = setup(t);
+  const ws = await start(bot);
+  await bot.ask("Click Save");
+  ws.message({ toolCall: { functionCalls: [plan("good", [click(5)])] } });
+  await settle();
+  ws.message({ toolCall: { functionCalls: [plan("bad", [click(1920)])] } });
+  await settle();
+  assert.deepEqual([actions, errors.length], [[[click(5)]], 1]);
+});
+
+test("the 30 seconds start again before the new picture is ready", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const held = Promise.withResolvers();
+  let looks = 0;
+  const { bot, errors } = setup(t, "gemini", {
+    observe: async () => {
+      if (++looks === 2) await held.promise;
+      return "";
+    },
+  });
+  const ws = await start(bot);
+  await bot.ask("Click Save");
+  t.mock.timers.tick(29500);
+  await exchange(bot, ws).calls(plan("bad", [click(1920)]));
+  t.mock.timers.tick(1000);
+  assert.deepEqual(errors, []);
+  held.resolve();
+  await settle();
+  assert.equal(results(ws)[0].id, "bad");
+});
+
+test("Stop or new speech after a correction was sent discards its answer", async (t) => {
+  for (const provider of ["gemini", "routerlive"])
+    for (const stop of [
+      (bot) => bot.interrupt(),
+      (bot, ws) =>
+        ws.message(
+          bot.direct
+            ? { voiceActivity: { type: "ACTIVITY_START" } }
+            : { type: "input_audio_buffer.speech_started" },
+        ),
+    ]) {
+      const { bot, actions, errors } = setup(t, provider);
+      const ws = await start(bot);
+      await bot.ask("Click Save");
+      const ai = exchange(bot, ws);
+      await ai.calls(plan("bad", [click(1920)]));
+      assert.equal(ai.heard().length, 1);
+      stop(bot, ws);
+      await ai.calls(plan("late", [click(7)]));
+      assert.deepEqual([actions, errors], [[], []]);
+    }
 });
