@@ -54,6 +54,10 @@ Feature:
 - R7: `PRODUCT.md`, `SECURITY.md` and `docs/commands.md` describe drag, "14 actions" becomes 15, and the three rules below are added (`AGENTS.md`). Serves: project rule. Check: shown diff.
 - R8: The corners of the Paint rectangle are within 5 screen pixels of the requested points. Serves: G1. Check: measured screenshot.
 - R9: Existing tests pass unchanged, and a failed or stopped drag is never sent again. Serves: I1, I2, I3. Check: `node --test`.
+- R10: If the item's name is known but the app at either end isn't, the question says "Opensky will drag “{name}”. Check the picture first." Without a name, today's text stays. In all four languages. Serves: G3. Check: `test/approval.test.js` and `test/i18n.test.js`.
+- R11: After an uncertain drag, "Did that work?" says "Opensky couldn’t confirm the result. It stopped to avoid a second drag." Other steps keep their text. In all four languages. Serves: G10. Check: a test of `unsure` in `app/trouble.js`, and `test/i18n.test.js`.
+
+The user approved the texts in R10 and R11 on 2026-12-26.
 
 New rules for `PRODUCT.md`, word for word:
 
@@ -80,6 +84,15 @@ Affected call sites, in order:
 ## Decisions made
 
 - D15 (T): Check `client.drag` again in `execute`, because an AI can send a step that it wasn't offered.
+
+## Left by phases 2 and 3
+
+- `act` in `app/main.js` calls `validate(steps)`, which refuses every drag. Pass it the client.
+- Call `guard.recheck(before, step)` right before the press. It compares both ends and their windows.
+- `Guard.after` sets `reason` to "click" for a drag. R11 needs "drag" there.
+- ASK-4 in `PRODUCT.md` says that a drag question points to the picture if it can't read a name. Update it for R10.
+- Remove "the AI can’t do this yet" in `PRODUCT.md` and "the AI can’t drag yet" in `design/FLOWS.md`.
+- `npm run design:screens` cuts off pictures on this PC and doesn't exit. That is a separate fix, not part of this phase.
 
 ## Out of scope
 
