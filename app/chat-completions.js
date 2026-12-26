@@ -3,16 +3,19 @@ const { Speech, noTranscript } = require("./speech");
 const {
   readMessage,
   readArguments,
-  wrongCall,
+  slip,
+  hints,
+  object,
   IncompleteResponseError,
 } = require("./chat-stream");
-const { quickInstructions: instructions } = require("./realtime");
+const { quickInstructions: instructions, whyNot } = require("./realtime");
 const {
   tool,
   validate,
   maxSteps,
   InvalidPlan,
   LocalCommands,
+  usesReference,
   oneAtATime,
   repeats,
   maxRounds,
@@ -91,26 +94,46 @@ const leavesTraces = ({ action }) => /click|^type$/.test(action);
 const interrupted =
   "The user interrupted this before it was finished. Some of it may be done. Continue it only if the next request is about it.";
 
-// The calls in a reply. Nothing ran yet, so a wrong one can be corrected. An ID
-// that comes back could run something twice, so that ends the request.
-function callsIn(message, seen, label) {
-  const calls = message.tool_calls ?? [];
-  if (
-    calls.some(
-      (call) =>
-        typeof call?.id !== "string" ||
-        !call.id ||
-        call.function?.name !== tool.name,
-    )
-  )
-    throw wrongCall();
-  for (const { id } of calls) {
+// An ID that comes back could run something twice. That always ends the request.
+function claim(calls, seen) {
+  for (const call of calls ?? []) {
+    const id = call?.id;
+    if (typeof id !== "string" || !id.trim()) continue;
     if (seen.has(id)) throw Error("Paused · Duplicate tool request.");
     seen.add(id);
   }
-  if (calls.length && !readArguments(calls[0]))
-    throw wrongCall("Invalid tool arguments from " + label + ".");
-  return calls;
+}
+const clicksControl = (calls) =>
+  calls?.some((call) => {
+    const steps = readArguments(call)?.steps;
+    return Array.isArray(steps) && steps.some(usesReference);
+  });
+
+// The first call and what it asks for, or nothing if the reply is an answer.
+// Throw an InvalidPlan for a slip that the AI may correct.
+function firstCall(message, { label, dialogue }) {
+  if (!message) throw slip(`No response from ${label}.`, hints.mixed);
+  const { content, tool_calls: calls } = message;
+  if (!calls?.length) {
+    if (typeof content === "string" && content.trim()) return;
+    throw Object.assign(slip("No answer from this model.", hints.silent), {
+      silent: true,
+    });
+  }
+  if (
+    dialogue ||
+    calls.some(
+      (call) =>
+        typeof call?.id !== "string" ||
+        !call.id.trim() ||
+        call.function?.name !== tool.name,
+    )
+  )
+    throw slip("Unsupported tool request.", hints.call, calls);
+  const [args, ...others] = calls.map(readArguments);
+  if (args === undefined || !others.every(object))
+    throw slip(`Invalid tool arguments from ${label}.`, hints.call, calls);
+  return { call: calls[0], steps: args?.steps };
 }
 class ChatCompletions {
   constructor(key, callbacks, request = fetch) {
@@ -255,7 +278,7 @@ class ChatCompletions {
                 // From 500 on it's the server that failed, not the request.
                 (res.status < 500 ? ". Check model availability." : "."),
           );
-        let message, calls, answer, next;
+        let message, first, next;
         try {
           message = await this.read(
             res,
@@ -266,48 +289,43 @@ class ChatCompletions {
             label,
           );
           if (turn.signal.aborted) return;
-          if (!message) throw Error("No response from " + label + ".");
           // DeepSeek refuses a request with tools if an earlier answer comes back
           // without the thoughts it sent along, also one that Opensky wrote.
-          if (message.reasoning_content) this.thinks = true;
-          calls = callsIn(message, seen, label);
-          if (calls.length) {
-            if (dialogue) throw wrongCall();
-            next = view.resolve(readArguments(calls[0]).steps);
-          } else {
-            const { content } = message;
-            answer = typeof content === "string" && content.trim() && content;
-            // Asked again after a step that worked, it still has nothing to say.
-            if (!answer && acted && i === correctionRound) return cannotTell();
-            if (!answer)
-              throw new InvalidPlan(
-                "No answer from this model.",
-                "If the request is finished, say what you did or answer the question. If it isn’t, call desktop.",
-              );
-          }
+          if (message?.reasoning_content) this.thinks = true;
+          // Without tools, no call can run at all.
+          if (!dialogue) claim(message?.tool_calls, seen);
+          first = firstCall(message, { label, dialogue });
+          if (first) next = view.resolve(first.steps);
         } catch (error) {
-          // One correction for each reply that can't be used, not two in a row.
+          if (turn.signal.aborted) return;
+          if (!(error instanceof InvalidPlan)) throw error;
+          if (!message && !dialogue) claim(error.calls, seen);
+          // Asked again after a step that worked, it still has nothing to say.
+          if (i === correctionRound && acted && error.silent)
+            return cannotTell();
           if (
-            turn.signal.aborted ||
-            dialogue ||
             i === correctionRound ||
-            !(error instanceof InvalidPlan)
+            clicksControl(message?.tool_calls ?? error.calls)
           )
             throw error;
           // Discard even a string that looks like steps. Only a fresh
           // tool call can supply actions, within the same round limit.
           correctionRound = i + 1;
           const size = box ? "one step" : `1 to ${maxSteps} steps`;
-          const reason = error.hint
-            ? ` ${error.message.replace(/\.$/, "")}. ${error.hint}`
-            : "";
-          messages.at(-1).content.push({
-            type: "text",
-            text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
-          });
+          const reason = error.hint ? " " + whyNot(error) : "";
+          const last = messages.at(-1);
+          if (dialogue)
+            last.content +=
+              "\n\nYour last reply couldn’t be used. Answer in text only.";
+          else
+            last.content.push({
+              type: "text",
+              text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
+            });
           continue;
         }
-        if (answer) {
+        if (!first) {
+          let answer = message.content;
           this.unfinished = null;
           this.remember(text, answer, message.reasoning_content);
           if (!dialogue && desktopAsText(answer)) {
@@ -339,10 +357,10 @@ class ChatCompletions {
           message,
           {
             role: "tool",
-            tool_call_id: calls[0].id,
+            tool_call_id: first.call.id,
             content: result || "Executed",
           },
-          ...calls.slice(1).map(({ id }) => ({
+          ...message.tool_calls.slice(1).map(({ id }) => ({
             role: "tool",
             tool_call_id: id,
             content: oneAtATime,

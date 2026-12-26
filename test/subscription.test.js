@@ -6,6 +6,7 @@ const { Subscription } = require("../app/codex");
 const { longPause } = require("../app/commands");
 const { Speech } = require("../app/speech");
 const { endpoint } = require("../app/local-services");
+const { trouble } = require("../app/trouble");
 const { setImmediate: tick } = require("node:timers/promises");
 class Mock {
   messages = [];
@@ -352,7 +353,7 @@ test("ChatGPT can inspect a region without input and acts on the new full frame"
   bot.close();
 });
 
-test("ChatGPT can correct a close-up that isn’t possible, but not twice in a row", async () => {
+test("ChatGPT can correct a close-up that isn’t possible once", async () => {
   const full = screenshot("blue");
   const region = { x: 300, y: 200, w: 150, h: 100 };
   const zoom = { action: "zoom", ...region, effect: "none" };
@@ -372,7 +373,12 @@ test("ChatGPT can correct a close-up that isn’t possible, but not twice in a r
   assert.deepEqual(zooms, []);
   await bot.receive(desktopCall(2, zoom));
   assert.deepEqual(zooms, [region]);
+  // It already looks at a close-up, and hears that. Twice in a row is too much.
   await bot.receive(desktopCall(3, zoom));
+  assert.match(
+    bot.server.messages.at(-1).result.contentItems[0].text,
+    /Nothing ran.*already is a close-up/,
+  );
   await assert.rejects(bot.receive(desktopCall(4, zoom)), /Invalid region/);
   assert.deepEqual(zooms, [region]);
   assert.deepEqual(events, []);
@@ -785,26 +791,29 @@ for (const [bad, hint] of [
   });
 }
 
-test("a wrong app or shortcut can be corrected, but not twice in a row", async () => {
+test("a rejected app or shortcut gets one correction, on any call", async () => {
   const app = { action: "open", effect: "none", text: "Firefox" };
   const key = { action: "press", effect: "none", text: "meta" };
   const click = { action: "click", effect: "none", x: 110, y: 450 };
-  for (const usable of [[], [click]]) {
+  for (const first of [app, click]) {
     const { bot, events } = client();
     await bot.ask("Find Firefox");
-    let id = 0;
-    for (const step of usable) await bot.receive(desktopCall(++id, step));
-    await bot.receive(desktopCall(++id, app));
-    const { result } = bot.server.messages.at(-1);
-    assert.match(result.contentItems[0].text, /Nothing ran.*Unsupported app/);
+    await bot.receive(desktopCall(1, first));
+    if (first === click) {
+      await bot.receive(desktopCall(2, key));
+      assert.match(
+        bot.server.messages.at(-1).result.contentItems[0].text,
+        /Unsupported shortcut/,
+      );
+    }
     await assert.rejects(
-      bot.receive(desktopCall(++id, key)),
+      bot.receive(desktopCall(3, key)),
       /Unsupported shortcut/,
     );
-    assert.deepEqual(events, [
-      "frame",
-      ...usable.flatMap((step) => [[step], "frame"]),
-    ]);
+    assert.deepEqual(
+      events,
+      first === click ? ["frame", [click], "frame"] : ["frame"],
+    );
   }
   const { bot, events } = client();
   await bot.ask("Find Firefox");
@@ -928,6 +937,7 @@ test("ChatGPT must specify the image region before anything can be copied", asyn
     await bot.receive(desktopCall(2, region));
     assert.deepEqual(events, ["frame", [region], "frame"]);
     await bot.receive(desktopCall(3, incomplete));
+    assert.equal(bot.server.messages.at(-1).result.success, false);
     await assert.rejects(
       bot.receive(desktopCall(4, incomplete)),
       /Invalid (position|region)/,
@@ -949,6 +959,7 @@ test("an out-of-range ChatGPT click can be corrected before dispatch only", asyn
   await bot.receive(desktopCall(2, fixed));
   assert.deepEqual(events, ["frame", [fixed], "frame"]);
   await bot.receive(desktopCall(3, bad));
+  assert.equal(bot.server.messages.at(-1).result.success, false);
   await assert.rejects(bot.receive(desktopCall(4, bad)), /Invalid position/);
   assert.deepEqual(events, ["frame", [fixed], "frame"]);
 
@@ -1093,7 +1104,7 @@ test("a script that calls desktop passes the whole result on to ChatGPT", async 
     ["image", picture],
   ]);
 });
-test("ChatGPT can add a missing effect, and nothing runs before that", async () => {
+test("ChatGPT can add a missing effect once, and nothing runs before that", async () => {
   const { bot, events } = client();
   await bot.ask("show me the button");
   const box = { action: "box", x: 10, y: 10, w: 50, h: 50, text: "Here" };
@@ -1114,9 +1125,9 @@ test("ChatGPT can add a missing effect, and nothing runs before that", async () 
   assert.deepEqual(events, ["frame", [{ ...box, effect: "none" }], "frame"]);
   await bot.receive(call(3, [box]));
   await assert.rejects(bot.receive(call(4, [box])), /invalid response/);
-  assert.deepEqual(events, ["frame", [{ ...box, effect: "none" }], "frame"]);
+  assert.equal(events.length, 3);
 });
-test("ChatGPT can correct an oversized batch before any actions run", async () => {
+test("ChatGPT can correct an oversized batch once before any actions run", async () => {
   const { bot, events } = client();
   await bot.ask("play");
   const moves = Array.from({ length: 8 }, () => ({
@@ -1151,23 +1162,6 @@ test("ChatGPT can correct an oversized batch before any actions run", async () =
   await bot.receive({ ...oversized, id: 3 });
   await assert.rejects(bot.receive({ ...oversized, id: 4 }), /Expected 1–8/);
   assert.deepEqual(events, ["frame", moves, "frame"]);
-});
-test("ChatGPT gets a new correction after every plan that can run", async () => {
-  const { bot, events } = client();
-  const wrong = { action: "click", effect: "none", x: 1920, y: 10 };
-  const right = [100, 300, 500].map((x) => ({ ...wrong, x }));
-  await bot.ask("Click Save");
-  let id = 0;
-  for (const step of right) {
-    await bot.receive(desktopCall(++id, wrong));
-    assert.equal(bot.server.messages.at(-1).result.success, false);
-    await bot.receive(desktopCall(++id, step));
-    assert.equal(bot.server.messages.at(-1).result.success, true);
-  }
-  assert.deepEqual(events, [
-    "frame",
-    ...right.flatMap((step) => [[step], "frame"]),
-  ]);
 });
 test("local speech segmentation rejects short noises and sends a WAV after pause", () => {
   const clips = [];
@@ -1227,43 +1221,315 @@ test("ChatGPT pauses after 20 rounds instead of calling it a failure", async () 
   assert.equal(events.filter(Array.isArray).length, 20);
 });
 
-test("ChatGPT never calls a turn done if it neither acted nor answered", async () => {
-  const region = { x: 300, y: 200, w: 150, h: 100 };
-  const save = { action: "click", effect: "none", x: 7, y: 5 };
-  const zoom = { action: "zoom", effect: "none", ...region };
-  const full = screenshot("blue");
-  for (const [step, delta, expected] of [
-    [null, "", "missed"],
-    [null, " \n", "missed"],
-    // Looking closely isn't a step.
-    [zoom, "", "missed"],
-    [save, "", "Done"],
-    [null, "It’s blue.", "It’s blue."],
-  ]) {
-    const ends = [];
-    const { bot } = client(Mock, {
-      frame: async () => full,
-      zoom: async () => ({ frame: full, image: screenshot("red"), region }),
-      done: (message) => ends.push(message),
-      missed: (brief) => ends.push(brief ? "ignored" : "missed"),
-    });
-    await bot.ask("Click Save");
-    const params = { threadId: "test", turnId: "turn" };
-    if (step)
-      await bot.receive({
-        ...tool,
-        params: { ...tool.params, arguments: { steps: [step] } },
-      });
-    if (delta)
-      await bot.receive({
-        method: "item/agentMessage/delta",
-        params: { ...params, delta },
-      });
-    await bot.receive({
-      method: "turn/completed",
-      params: { ...params, turn: { id: "turn", status: "completed" } },
-    });
-    assert.deepEqual(ends, [expected]);
-    bot.close();
+const ended = (id = "turn") => ({
+  method: "turn/completed",
+  params: { threadId: "test", turn: { id, status: "completed" } },
+});
+// Every request to the same thread gets a turn of its own.
+class Turns extends Mock {
+  turns = 0;
+  async request(method, p) {
+    const result = await super.request(method, p);
+    return method === "turn/start"
+      ? { turn: { id: this.turns++ ? "turn-" + this.turns : "turn" } }
+      : result;
   }
+}
+const inTurn = (turnId, call) => ({
+  ...call,
+  params: { ...call.params, turnId },
+});
+const click = (x) => ({ action: "click", effect: "none", x, y: 5 });
+const popup = (message) =>
+  trouble(message, { connection: "chatgpt", platform: "win32", tr: (s) => s })
+    .id;
+
+test("ChatGPT can correct every rejected plan that follows a usable one", async () => {
+  const { bot, events } = client();
+  await bot.ask("Click Save");
+  for (const [id, x] of [1920, 100, 300, 1920, 500].entries())
+    await bot.receive(desktopCall(id + 1, click(x)));
+  await bot.receive({
+    method: "item/agentMessage/delta",
+    params: { threadId: "test", turnId: "turn", delta: "Saved" },
+  });
+  await bot.receive(ended());
+  assert.deepEqual(events.filter(Array.isArray), [
+    [click(100)],
+    [click(300)],
+    [click(500)],
+  ]);
+  assert.equal(events.at(-1), "Saved");
+  assert.equal(bot.closed, undefined);
+});
+
+test("ChatGPT can correct an unknown tool or missing steps once, before any action runs", async () => {
+  const unknown = (id) => {
+    const call = desktopCall(id, click(5));
+    return { ...call, params: { ...call.params, tool: "private_shell" } };
+  };
+  const missing = (id) => desktopCall(id);
+  for (const slip of [unknown, missing]) {
+    const { bot, events } = client();
+    await bot.ask("Click Save");
+    await bot.receive(slip(1));
+    const { result } = bot.server.messages.at(-1);
+    assert.equal(result.success, false);
+    assert.match(result.contentItems[0].text, /^Nothing ran in this call\./);
+    assert.doesNotMatch(result.contentItems[0].text, /private/);
+    await bot.receive(desktopCall(2, click(7)));
+    await bot.receive(slip(3));
+    await assert.rejects(bot.receive(slip(4)));
+    assert.deepEqual(events.filter(Array.isArray), [[click(7)]]);
+  }
+});
+
+test("an empty ChatGPT turn is asked again once, in the same thread", async () => {
+  const { bot, events } = client(Turns);
+  await bot.ask("Click Save");
+  await bot.receive(ended());
+  const starts = () =>
+    bot.server.messages.filter(({ method }) => method === "turn/start");
+  assert.equal(starts().length, 2);
+  assert.equal(starts()[1].p.threadId, "test");
+  assert.doesNotMatch(JSON.stringify(starts()[1].p.input), /"image"/);
+  assert.deepEqual(events, ["frame"], "The picture in the thread still counts");
+  await bot.receive(inTurn("turn-2", desktopCall(1, click(7))));
+  await bot.receive(ended("turn-2"));
+  assert.deepEqual(events, ["frame", [click(7)], "frame", "Done"]);
+
+  const twice = client(Turns);
+  await twice.bot.ask("Click Save");
+  await twice.bot.receive(ended());
+  await assert.rejects(twice.bot.receive(ended("turn-2")), (error) => {
+    assert.equal(popup(error.message), "unusable");
+    return true;
+  });
+  assert.deepEqual(twice.events, ["frame"]);
+
+  // Looking closely isn’t a step.
+  const full = screenshot("blue");
+  const region = { x: 300, y: 200, w: 150, h: 100 };
+  const looked = client(Turns, {
+    frame: async () => full,
+    zoom: async () => ({ frame: full, image: screenshot("red"), region }),
+  });
+  await looked.bot.ask("Find the icon");
+  await looked.bot.receive(
+    desktopCall(1, { action: "zoom", ...region, effect: "none" }),
+  );
+  await looked.bot.receive(ended());
+  assert.equal(looked.bot.current.id, "turn-2");
+  assert.deepEqual(looked.events, []);
+});
+
+test("Stop while ChatGPT is asked again discards that turn", async () => {
+  const held = Promise.withResolvers();
+  const { bot, events } = client(
+    class extends Turns {
+      async request(method, p) {
+        const result = await super.request(method, p);
+        if (method === "turn/start" && this.turns === 2) await held.promise;
+        return result;
+      }
+    },
+  );
+  await bot.ask("Click Save");
+  const again = bot.receive(ended());
+  await tick();
+  bot.interrupt();
+  held.resolve();
+  await again;
+  assert.equal(bot.current, null);
+  assert.equal(bot.server.messages.at(-1).method, "turn/interrupt");
+  await bot.receive(inTurn("turn-2", desktopCall(1, click(7))));
+  assert.deepEqual(events, ["frame"]);
+});
+
+test("ChatGPT corrections count toward the 20 rounds", async () => {
+  const { bot, events } = client();
+  await bot.ask("Play the game");
+  for (let id = 1; id <= 20; id++)
+    await bot.receive(desktopCall(id, click(id % 2 ? 1920 : id)));
+  await assert.rejects(bot.receive(desktopCall(21, click(1))), {
+    message: longPause,
+  });
+  assert.equal(events.filter(Array.isArray).length, 10);
+});
+
+test("ChatGPT can correct a click at the edge of a close-up once", async () => {
+  const full = screenshot("blue");
+  const region = { x: 300, y: 200, w: 150, h: 100 };
+  const { bot, events } = client(Mock, {
+    frame: async () => full,
+    zoom: async () => ({ frame: full, image: screenshot("red"), region }),
+  });
+  await bot.ask("Click the icon");
+  await bot.receive(
+    desktopCall(1, { action: "zoom", ...region, effect: "none" }),
+  );
+  await bot.receive(desktopCall(2, click(1000)));
+  assert.equal(bot.server.messages.at(-1).result.success, false);
+  assert.deepEqual(events, []);
+  await bot.receive(desktopCall(3, { ...click(400), y: 250 }));
+  assert.deepEqual(events, [[{ ...click(360), y: 225 }]]);
+});
+
+test("a noise that ChatGPT has no answer to isn’t a failed request", async () => {
+  const missed = [];
+  const spoken = async () => {
+    const all = client(Turns, { missed: (brief) => missed.push(brief) });
+    await all.bot.ask(null, "data:audio/wav;base64,AA==");
+    return all;
+  };
+  const { bot, events } = await spoken();
+  await bot.receive(ended());
+  assert.deepEqual(missed, []);
+  await bot.receive(ended("turn-2"));
+  assert.deepEqual(
+    [missed, events, bot.closed],
+    [[true], ["frame"], undefined],
+  );
+
+  const bad = (await spoken()).bot;
+  await bad.receive(desktopCall(1, click(1920)));
+  await assert.rejects(bad.receive(ended()), /Invalid position/);
+  assert.equal(missed.length, 1);
+});
+
+test("ChatGPT can correct a close-up that isn’t possible, but not twice in a row", async () => {
+  const full = screenshot("blue");
+  const region = { x: 300, y: 200, w: 150, h: 100 };
+  const zoom = { action: "zoom", ...region, effect: "none" };
+  const zooms = [];
+  const { bot, events } = client(Mock, {
+    frame: async () => full,
+    zoom: async (box) => {
+      zooms.push(box);
+      return { frame: full, image: screenshot("red"), region };
+    },
+  });
+  await bot.ask("Find the icon");
+  await bot.receive(desktopCall(1, { ...zoom, x: 900 }));
+  const { result } = bot.server.messages.at(-1);
+  assert.equal(result.success, false);
+  assert.match(result.contentItems[0].text, /Nothing ran.*at most 1000/);
+  assert.deepEqual(zooms, []);
+  await bot.receive(desktopCall(2, zoom));
+  assert.deepEqual(zooms, [region]);
+  await bot.receive(desktopCall(3, zoom));
+  await assert.rejects(bot.receive(desktopCall(4, zoom)), /Invalid region/);
+  assert.deepEqual(zooms, [region]);
+  assert.deepEqual(events, []);
+  bot.close();
+});
+
+test("a wrong app or shortcut can be corrected, but not twice in a row", async () => {
+  const app = { action: "open", effect: "none", text: "Firefox" };
+  const key = { action: "press", effect: "none", text: "meta" };
+  const click = { action: "click", effect: "none", x: 110, y: 450 };
+  for (const usable of [[], [click]]) {
+    const { bot, events } = client();
+    await bot.ask("Find Firefox");
+    let id = 0;
+    for (const step of usable) await bot.receive(desktopCall(++id, step));
+    await bot.receive(desktopCall(++id, app));
+    const { result } = bot.server.messages.at(-1);
+    assert.match(result.contentItems[0].text, /Nothing ran.*Unsupported app/);
+    await assert.rejects(
+      bot.receive(desktopCall(++id, key)),
+      /Unsupported shortcut/,
+    );
+    assert.deepEqual(events, [
+      "frame",
+      ...usable.flatMap((step) => [[step], "frame"]),
+    ]);
+  }
+  const { bot, events } = client();
+  await bot.ask("Find Firefox");
+  await bot.receive(desktopCall(1, key));
+  await assert.rejects(
+    bot.receive(desktopCall(2, { action: "copy_region", effect: "none" })),
+    /Invalid position/,
+  );
+  assert.deepEqual(events, ["frame"]);
+});
+
+test("ChatGPT can add a missing effect, and nothing runs before that", async () => {
+  const { bot, events } = client();
+  await bot.ask("show me the button");
+  const box = { action: "box", x: 10, y: 10, w: 50, h: 50, text: "Here" };
+  const call = (id, steps) => ({
+    ...tool,
+    id,
+    params: { ...tool.params, arguments: { steps } },
+  });
+  await bot.receive(call(1, [box]));
+  assert.deepEqual(events, ["frame"]);
+  const { result } = bot.server.messages.at(-1);
+  assert.equal(result.success, false);
+  assert.match(
+    result.contentItems[0].text,
+    /Nothing ran.+every step an effect/,
+  );
+  await bot.receive(call(2, [{ ...box, effect: "none" }]));
+  assert.deepEqual(events, ["frame", [{ ...box, effect: "none" }], "frame"]);
+  await bot.receive(call(3, [box]));
+  await assert.rejects(bot.receive(call(4, [box])), /invalid response/);
+  assert.deepEqual(events, ["frame", [{ ...box, effect: "none" }], "frame"]);
+});
+
+test("ChatGPT can correct an oversized batch before any actions run", async () => {
+  const { bot, events } = client();
+  await bot.ask("play");
+  const moves = Array.from({ length: 8 }, () => ({
+    action: "press",
+    text: "down",
+    effect: "none",
+  }));
+  const oversized = {
+    ...tool,
+    params: {
+      ...tool.params,
+      arguments: {
+        steps: [...moves, { action: "wait", effect: "none", seconds: 0.3 }],
+      },
+    },
+  };
+  await bot.receive(oversized);
+  assert.deepEqual(events, ["frame"]);
+  const { id, result } = bot.server.messages.at(-1);
+  assert.equal(id, oversized.id);
+  assert.equal(result.success, false);
+  assert.match(
+    result.contentItems[0].text,
+    /at most 8 actions including waits/,
+  );
+  await bot.receive({
+    ...tool,
+    id: 2,
+    params: { ...tool.params, arguments: { steps: moves } },
+  });
+  assert.deepEqual(events, ["frame", moves, "frame"]);
+  await bot.receive({ ...oversized, id: 3 });
+  await assert.rejects(bot.receive({ ...oversized, id: 4 }), /Expected 1–8/);
+  assert.deepEqual(events, ["frame", moves, "frame"]);
+});
+
+test("ChatGPT gets a new correction after every plan that can run", async () => {
+  const { bot, events } = client();
+  const wrong = { action: "click", effect: "none", x: 1920, y: 10 };
+  const right = [100, 300, 500].map((x) => ({ ...wrong, x }));
+  await bot.ask("Click Save");
+  let id = 0;
+  for (const step of right) {
+    await bot.receive(desktopCall(++id, wrong));
+    assert.equal(bot.server.messages.at(-1).result.success, false);
+    await bot.receive(desktopCall(++id, step));
+    assert.equal(bot.server.messages.at(-1).result.success, true);
+  }
+  assert.deepEqual(events, [
+    "frame",
+    ...right.flatMap((step) => [[step], "frame"]),
+  ]);
 });

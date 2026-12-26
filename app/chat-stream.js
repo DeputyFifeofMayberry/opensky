@@ -8,23 +8,34 @@ const tooLarge = "The model response was too large.";
 
 class IncompleteResponseError extends Error {}
 
+const unreadable = "The model sent an invalid response.";
+const unsupported = "Unsupported tool request.";
+
 function invalid() {
-  throw Error("The model sent an invalid response.");
+  throw Error(unreadable);
 }
 
-// The service ran out of room or time in the middle of a reply.
-const cutOff = (reason) =>
-  ["length", "insufficient_system_resource"].includes(reason);
-const cutOffReply = () =>
-  new InvalidPlan(
-    "The model sent an invalid response.",
-    "Your reply was cut off before it was finished. Send a short, complete one.",
-  );
-const wrongCall = (message = "Unsupported tool request.") =>
-  new InvalidPlan(
-    message,
-    "Give each call an ID, the name desktop and one complete JSON object as its arguments.",
-  );
+// The AI slipped and nothing in its reply ran, so it may try again. The calls
+// only serve to recognize what must never be corrected.
+const hints = {
+  cutOff:
+    "Your last reply was cut off before it was finished. Send a short, complete one.",
+  mixed: "Finish with either an answer in text or a complete desktop call.",
+  silent:
+    "If the request is finished, say what you did or answer the question. If it isn’t, call desktop.",
+  call: "Give each call an ID and the name desktop, with one complete JSON object as its arguments.",
+};
+const slip = (message, hint, calls) =>
+  Object.assign(new InvalidPlan(message, hint), { calls });
+
+// Only these reasons are slips. A filter or an unknown reason ends the request.
+function wrongFinish(reason, message, calls) {
+  if (["length", "insufficient_system_resource", "aborted"].includes(reason))
+    return slip(message, hints.cutOff, calls);
+  if ([null, "stop", "tool_calls"].includes(reason))
+    return slip(message, hints.mixed, calls);
+  return Error(message);
+}
 
 function parse(text) {
   try {
@@ -37,16 +48,6 @@ function parse(text) {
 
 const object = (value) =>
   !!value && typeof value === "object" && !Array.isArray(value);
-
-// What a call asks for, or nothing if it isn't a JSON object.
-function readArguments(call) {
-  try {
-    const value = JSON.parse(call.function.arguments);
-    if (object(value)) return value;
-  } catch {
-    // Its text can be private, so the caller only says that it's invalid.
-  }
-}
 
 // SSE events end on a blank line. A transport chunk can split a UTF-8
 // character, a CRLF, a field, or the middle of a tool argument.
@@ -109,6 +110,15 @@ async function* events(body, signal) {
   }
 }
 
+// What a call asks for, or nothing if that can't be read.
+function readArguments(call) {
+  try {
+    return JSON.parse(call.function.arguments);
+  } catch {
+    // Its text can be private, so the caller only says that it's invalid.
+  }
+}
+
 // A reply can hold several calls. Each piece names the call it belongs to.
 function appendTool(calls, part) {
   const index = part?.index ?? 0;
@@ -119,7 +129,7 @@ function appendTool(calls, part) {
     index > calls.length ||
     (part.type != null && part.type !== "function")
   )
-    throw Error("Unsupported tool request.");
+    throw slip(unsupported, hints.call, calls);
   const call = (calls[index] ??= {
     id: "",
     type: "function",
@@ -129,14 +139,14 @@ function appendTool(calls, part) {
     // Some providers send the ID once and leave it blank on later pieces.
     const other = part.id !== "" && part.id !== call.id;
     if (typeof part.id !== "string" || (call.id && other))
-      throw Error("Unsupported tool request.");
+      throw slip(unsupported, hints.call, calls);
     if (part.id) call.id = part.id;
   }
   const fn = part.function ?? {};
   if (!object(fn)) invalid();
   for (const key of ["name", "arguments"]) {
     if (fn[key] == null) continue;
-    if (typeof fn[key] !== "string") invalid();
+    if (typeof fn[key] !== "string") throw slip(unreadable, hints.call, calls);
     call.function[key] += fn[key];
   }
   // Some providers require a signature on the tool in the next turn.
@@ -156,28 +166,23 @@ function wholeMessage(result) {
   if (!object(choice)) invalid();
   const { message } = choice;
   if (message != null && !object(message)) invalid();
-  // Some gateways omit finish_reason. When present, it must match the
-  // reply before we save an answer in history or dispatch a tool.
-  const expected = message?.tool_calls?.length ? "tool_calls" : "stop";
-  const cut = cutOff(choice.finish_reason);
   if (
     choice.error != null ||
     (choice.index !== undefined && choice.index !== 0) ||
-    (choice.finish_reason !== undefined &&
-      choice.finish_reason !== expected &&
-      !cut)
-  )
-    invalid();
-  if (message == null && !cut) return message;
-  if (
     message?.error != null ||
     message?.refusal ||
     (message?.role != null && message.role !== "assistant") ||
-    message?.function_call != null ||
-    (message?.tool_calls != null && !Array.isArray(message.tool_calls))
+    message?.function_call != null
   )
     invalid();
-  if (cut) throw cutOffReply();
+  // Some gateways omit finish_reason. When present, it must match the
+  // reply before we save an answer in history or dispatch a tool.
+  const calls = message?.tool_calls ?? [];
+  const reason = choice.finish_reason;
+  if (!Array.isArray(calls)) throw wrongFinish(reason ?? null, unreadable);
+  const expected = calls.length ? "tool_calls" : "stop";
+  if (reason !== undefined && reason !== expected)
+    throw wrongFinish(reason, unreadable, calls);
   return message;
 }
 
@@ -241,7 +246,7 @@ async function readMessage(response, signal, onText, label = "the model") {
     }
     if (delta.tool_calls != null) {
       if (!Array.isArray(delta.tool_calls))
-        throw Error("Unsupported tool request.");
+        throw slip(unsupported, hints.call, calls);
       for (const part of delta.tool_calls) appendTool(calls, part);
     }
     if (delta.content) onText?.(message.content);
@@ -249,22 +254,22 @@ async function readMessage(response, signal, onText, label = "the model") {
 
     // Even valid JSON may be followed by another tool, an error, or more
     // arguments. Only an explicit, matching finish reason commits the choice.
-    if (choice.finish_reason == null) continue;
-    if (cutOff(choice.finish_reason)) throw cutOffReply();
+    const reason = choice.finish_reason;
+    if (reason == null) continue;
     if (calls.length) {
-      if (choice.finish_reason !== "tool_calls")
-        throw Error("Unsupported tool request.");
+      if (reason !== "tool_calls")
+        throw wrongFinish(reason, unsupported, calls);
       if (
         calls.some(
           (call) =>
             !call.id.trim() ||
             !call.function.name.trim() ||
-            !readArguments(call),
+            !object(readArguments(call)),
         )
       )
-        throw wrongCall();
+        throw slip(unsupported, hints.call, calls);
       message.tool_calls = calls;
-    } else if (choice.finish_reason !== "stop") invalid();
+    } else if (reason !== "stop") throw wrongFinish(reason, unreadable);
     return message;
   }
   throw new IncompleteResponseError("The model response ended early.");
@@ -272,8 +277,9 @@ async function readMessage(response, signal, onText, label = "the model") {
 
 module.exports = {
   events,
-  cutOffReply,
-  wrongCall,
+  slip,
+  hints,
+  object,
   readArguments,
   readMessage,
   wholeMessage,

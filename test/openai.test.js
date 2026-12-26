@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { OpenAI, Google } = require("../app/openai");
 const { endpoint } = require("../app/local-services");
 const { defaults } = require("../app/providers");
+const { trouble } = require("../app/trouble");
 
 const stream = (...events) =>
   new Response(
@@ -123,25 +124,62 @@ test("OpenAI replies that stop early, fail or ask for two actions never act", as
   }
 });
 
-test("OpenAI can send a reply again that ran out of room, but not one that was filtered", async () => {
-  const act = call([{ action: "scroll", effect: "none", dy: 600 }]);
-  const cut = (reason) => ({
+test("OpenAI can correct a reply that was cut off or empty once", async () => {
+  const click = (x) => [{ action: "click", x, y: 5, effect: "none" }];
+  const cutOff = (reason) => ({
     type: "response.incomplete",
-    response: { incomplete_details: { reason }, output: [act] },
+    response: {
+      status: "incomplete",
+      incomplete_details: { reason },
+      output: [call(click(1), "cut")],
+    },
   });
-  for (const [reason, sent] of [
-    ["max_output_tokens", 3],
-    ["content_filter", 1],
+  const run = async (...replies) => {
+    let sent = 0;
+    const { bot, log } = client(async () => stream(replies[sent++]));
+    await bot.ask("Click Save");
+    return { ...log, sent };
+  };
+  const good = completed(call(click(7), "good"));
+  const saved = completed(message("Saved"));
+  for (const slip of [
+    cutOff("max_output_tokens"),
+    completed({ ...call(click(1), "cut"), status: "incomplete" }),
+    completed(),
+    completed(reasoning),
+    completed({ ...call([], "cut"), arguments: "{" }),
+    completed({ ...call(click(1), "cut"), name: "shell" }),
   ]) {
-    const replies = [cut(reason), completed(act), completed(message("Down"))];
-    let requests = 0;
-    const { bot, log } = client(async () => stream(replies[requests++]));
-    await bot.ask("Go down");
-    assert.equal(requests, sent);
-    assert.equal(log.acts.length, sent === 3 ? 1 : 0);
-    assert.deepEqual(log.done, sent === 3 ? ["Down"] : []);
-    assert.equal(log.errors.length, sent === 3 ? 0 : 1);
+    const fixed = await run(slip, good, saved);
+    assert.deepEqual(fixed.errors, []);
+    assert.deepEqual([fixed.acts, fixed.done], [[click(7)], ["Saved"]]);
+    assert.equal(fixed.sent, 3);
+    const again = structuredClone(slip);
+    for (const item of again.response.output) item.call_id += "-again";
+    const twice = await run(slip, again);
+    assert.deepEqual([twice.sent, twice.acts, twice.done], [2, [], []]);
+    const tr = (text) => text;
+    const options = { connection: "openai", platform: "win32", tr };
+    assert.equal(trouble(twice.errors[0], options).id, "unusable");
   }
+  const filtered = await run(cutOff("content_filter"));
+  assert.deepEqual([filtered.sent, filtered.errors.length], [1, 1]);
+  const silent = await run(good, completed(), completed());
+  assert.deepEqual(
+    [silent.sent, silent.acts.length, silent.errors],
+    [3, 1, []],
+  );
+  assert.match(silent.done[0], /can’t tell if it’s finished/);
+  const mixed = await run(
+    completed(call(click(1920), "a")),
+    good,
+    completed(call(click(300), "b")),
+    completed(call(click(1920), "c")),
+    completed(call(click(500), "d")),
+    saved,
+  );
+  assert.deepEqual(mixed.acts, [7, 300, 500].map(click));
+  assert.deepEqual([mixed.done, mixed.errors], [["Saved"], []]);
 });
 
 test("Stop during an OpenAI reply drops the action", async () => {
@@ -196,5 +234,27 @@ test("OpenAI and Google only get the words, never the recording", async () => {
     assert.equal(sent.length, 1);
     assert.match(sent[0], /What is this page about/);
     assert(!sent[0].includes("YXVkaW8="));
+  }
+});
+
+test("OpenAI can send a reply again that ran out of room, but not one that was filtered", async () => {
+  const act = call([{ action: "scroll", effect: "none", dy: 600 }]);
+  const cut = (reason) => ({
+    type: "response.incomplete",
+    response: { incomplete_details: { reason }, output: [act] },
+  });
+  for (const [reason, sent] of [
+    ["max_output_tokens", 3],
+    ["content_filter", 1],
+  ]) {
+    const again = { ...act, call_id: "again" };
+    const replies = [cut(reason), completed(again), completed(message("Down"))];
+    let requests = 0;
+    const { bot, log } = client(async () => stream(replies[requests++]));
+    await bot.ask("Go down");
+    assert.equal(requests, sent);
+    assert.equal(log.acts.length, sent === 3 ? 1 : 0);
+    assert.deepEqual(log.done, sent === 3 ? ["Down"] : []);
+    assert.equal(log.errors.length, sent === 3 ? 0 : 1);
   }
 });

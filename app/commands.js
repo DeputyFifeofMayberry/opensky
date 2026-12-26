@@ -362,10 +362,9 @@ const tool = {
     },
   },
 };
-// Only these errors may request a new plan before dispatch: a plan that can't
-// run, or a reply that isn't a whole call or answer. The hint tells the model what
-// to change. A reference to a control, a view boundary or a driver failure must
-// never request another click.
+// Only these validation errors may request a new plan before dispatch. The hint
+// tells the model what to change. A reference to a control or a driver failure
+// must never request another click.
 class InvalidPlan extends Error {
   constructor(message, hint) {
     super(message);
@@ -397,15 +396,6 @@ class InvalidCloseup extends InvalidPlan {
   }
 }
 
-// The answer to a call that can't run, for an AI in a live conversation.
-const planAgain = ({ message, hint }) =>
-  [
-    `Nothing ran. ${message.replace(/\.$/, "")}.`,
-    hint,
-    "Do not repeat earlier actions. Send a corrected plan in a new desktop call, or answer if no action is needed.",
-  ]
-    .filter(Boolean)
-    .join(" ");
 // Each call needs its own picture. If several come at once, the first one runs,
 // and the AI hears this about the others.
 const oneAtATime =
@@ -586,7 +576,6 @@ module.exports = {
   repeats,
   referenceStep,
   modelSteps,
-  planAgain,
   modelTool,
   validate,
   validateModel,

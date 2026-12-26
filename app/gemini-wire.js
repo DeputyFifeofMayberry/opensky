@@ -14,6 +14,9 @@ function prompt(preferences) {
 // What goes with the picture after a step.
 const nextStep =
   "The screen after that step. Don’t repeat what the result says was sent. If nothing is left to do, answer in one short sentence. Otherwise do the next step.";
+// What goes with the new picture after a call that Opensky couldn't use.
+const nothingRan =
+  "Nothing ran in your last call. The result says why. This is the screen now. Send a corrected call, or answer in one short sentence if no action is needed.";
 // A spoken request whose answer Google lost. Its words are in the conversation.
 const spokenAgain =
   "Your answer to what I just said got lost, and nothing was done. This is the screen now. Do what I asked.";
@@ -79,10 +82,10 @@ function google(key, model, preferences, tool = baseTool) {
     // Google shrinks a picture inside of a result to a thumbnail, without
     // saying so. The next click then misses by far. So the results wait
     // silently for the picture, which arrives in full as its own turn.
-    results: (calls, data, finished = false) => {
+    results: (calls, data, finished = false, text = nextStep) => {
       for (const call of calls) call.scheduling = "SILENT";
       const results = { toolResponse: { functionResponses: calls } };
-      return finished ? [results] : [results, turn(nextStep, data)];
+      return finished ? [results] : [results, turn(text, data)];
     },
     read(e) {
       const content = e.serverContent;
@@ -116,6 +119,15 @@ function google(key, model, preferences, tool = baseTool) {
       };
     },
   };
+}
+
+// Broken arguments are the AI's mistake, not a broken message.
+function parse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 function router(key, model, preferences, tool = baseTool) {
@@ -187,7 +199,7 @@ function router(key, model, preferences, tool = baseTool) {
             calls: calls.map((c) => ({
               id: c.call_id,
               name: c.name,
-              args: c.status === "completed" ? JSON.parse(c.arguments) : null,
+              args: c.status === "completed" ? parse(c.arguments) : null,
             })),
           };
         }
@@ -201,4 +213,4 @@ function router(key, model, preferences, tool = baseTool) {
     },
   };
 }
-module.exports = { google, router, nextStep, spokenAgain };
+module.exports = { google, router, nextStep, nothingRan, spokenAgain };

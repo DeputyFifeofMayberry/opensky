@@ -15,9 +15,7 @@ const {
   maxSteps,
   navigation,
   LocalCommands,
-  InvalidPosition,
-  InvalidEffect,
-  InvalidCloseup,
+  InvalidPlan,
   UnsupportedCommand,
   usesReference,
   oneAtATime,
@@ -27,7 +25,7 @@ const {
 const { View, desktopTool } = require("./zoom");
 const { complete } = require("./complete");
 const { ready, transcribe } = require("./local-services");
-const { quickInstructions: instructions } = require("./realtime");
+const { quickInstructions: instructions, whyNot } = require("./realtime");
 const { Speech, noTranscript } = require("./speech");
 const { takeProviderEnvironment } = require("./providers");
 const { proxyVariables } = require("./proxy");
@@ -256,14 +254,14 @@ function frameHash(url) {
 // Ask for one new plan before dispatch. Never infer a full screenshot
 // from a missing rectangle, or run even the valid prefix of a bad batch.
 function correction(steps, error, { view }) {
+  if (!(error instanceof InvalidPlan)) return;
   if (Array.isArray(steps) && steps.some(usesReference)) return;
-  if (Array.isArray(steps) && steps.length > maxSteps)
-    return `Send at most ${maxSteps} actions including waits, then inspect the screen before continuing.`;
-  if (!view.region && error instanceof InvalidPosition) return error.hint;
-  if (error instanceof InvalidEffect || error instanceof InvalidCloseup)
-    return error.hint;
-  if (error instanceof UnsupportedCommand)
-    return error.message + ". " + error.hint;
+  if (error instanceof UnsupportedCommand) return whyNot(error);
+  if (error.hint) return error.hint;
+  if (view.region) return "Send one step at a time in a close-up.";
+  return Array.isArray(steps) && steps.length > maxSteps
+    ? `Send at most ${maxSteps} actions including waits, then inspect the screen before continuing.`
+    : `Send a steps array with 1 to ${maxSteps} steps.`;
 }
 
 // Newer models call desktop from a script, which gets the result as one string:
@@ -470,6 +468,16 @@ class Subscription {
         ? { type: "audio", url: audio }
         : { type: "text", text, text_elements: [] },
     ];
+    await this.startTurn(input, {
+      spoken: !!audio,
+      rounds: 0,
+      view,
+      lastFrame: frameHash(url),
+      frameChanged: false,
+    });
+  }
+  async startTurn(input, state) {
+    const g = this.generation;
     const { turn } = await this.server.request("turn/start", {
       threadId: this.threadId,
       input,
@@ -477,18 +485,18 @@ class Subscription {
       // Without this, Codex would use the speed in the person's own settings.
       serviceTierForTurn: this.tier ?? "default",
     });
-    if (g !== this.generation || this.closed) {
-      this.abort(turn.id);
-      return;
-    }
-    this.current = {
-      id: turn.id,
-      reply: "",
-      rounds: 0,
-      view,
-      lastFrame: frameHash(url),
-      frameChanged: false,
-    };
+    if (g !== this.generation || this.closed) this.abort(turn.id);
+    else this.current = { ...state, id: turn.id, reply: "" };
+  }
+  // The turn ended without a word or a step. The thread still has its picture.
+  async askAgain(state) {
+    if (++state.rounds > maxRounds) throw Error(longPause);
+    state.slip = Error("No answer from this model.");
+    state.silent = true;
+    this.status("Thinking…");
+    const text =
+      "Your last reply was empty and nothing ran. Call desktop for the same request, or answer in text if no action is needed.";
+    await this.startTurn([{ type: "text", text, text_elements: [] }], state);
   }
   async receive({ id, method, params: p }) {
     const active = this.current;
@@ -505,7 +513,6 @@ class Subscription {
       if (id == null || active.seen?.has(id))
         throw Error("Paused · Duplicate tool request.");
       (active.seen ??= new Set()).add(id);
-      if (p.tool !== "desktop") throw Error("Paused. Ask to continue.");
       if (++active.rounds > maxRounds) throw Error(longPause);
       // Another one is still running, or it was invalid and ends the request.
       if (active.pending) {
@@ -524,13 +531,19 @@ class Subscription {
       active.pending = true;
       let next;
       try {
+        if (p.tool !== "desktop")
+          throw new InvalidPlan(
+            "Paused. Ask to continue.",
+            "Only use the desktop tool.",
+          );
         next = active.view.resolve(steps);
-        // A plan that can run earns another chance for a later mistake.
-        active.replanned = null;
+        active.slip = null;
       } catch (error) {
-        const fix = !active.replanned && correction(steps, error, active);
+        // Two in a row on the same screen rarely get better.
+        const fix = !active.slip && correction(steps, error, active);
         if (!fix) throw error;
-        active.replanned = { round: active.rounds, error };
+        active.slip = error;
+        active.silent = false;
         active.reply = "";
         this.server.send({
           id,
@@ -560,7 +573,7 @@ class Subscription {
         throw e;
       }
       if (this.current !== active) return;
-      if (!box) active.acted = true;
+      if (!box && !active.view.unsent) active.acted = true;
       this.arm();
       const shot = await active.view.read(() => this.current === active, box);
       if (this.current !== active) return;
@@ -621,11 +634,13 @@ class Subscription {
             : reason,
         );
       }
-      if (active.replanned?.round === active.rounds && !active.reply.trim())
-        throw active.replanned.error;
-      // Without a step or an answer, nothing is done.
-      if (!active.acted && !active.reply.trim()) return this.missed();
-      this.done(active.reply || "Done");
+      if (active.reply.trim()) return this.done(active.reply);
+      // Without any words, it was probably only a noise.
+      if (active.slip && active.silent && active.spoken)
+        return this.missed?.(true);
+      if (active.slip) throw active.slip;
+      if (!active.acted) return this.askAgain(active);
+      this.done("Done");
     }
   }
   abort(turnId) {

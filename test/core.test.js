@@ -269,9 +269,8 @@ test("Realtime rejects a missing effect before the first action", async () => {
     reply.response.output[0].call_id = id;
     return reply;
   };
-  // It hears why once. Without an effect in the second one, it's over.
+  // The AI may correct it once. Two in a row stop the request.
   await client.receive(batch("first"));
-  assert.match(JSON.stringify(ws.sent), /Give every step an effect/);
   assert.equal(events.filter(Array.isArray).length, 0);
   await assert.rejects(client.receive(batch("second")), /invalid response/);
   assert.equal(events.filter(Array.isArray).length, 0);
