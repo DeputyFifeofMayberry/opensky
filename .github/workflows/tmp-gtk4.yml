@@ -1,0 +1,26 @@
+name: Linux presses (temporary)
+on: { push: { branches: [test/linux-press] } }
+permissions: { contents: read }
+jobs:
+  lab:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-22.04], wm: [openbox, "mutter --x11"] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts && node node_modules/electron/install.js
+      - env: { WM: "${{ matrix.wm }}" }
+        run: |
+          sudo -n apt-get update -q >/dev/null; sudo -n apt-get install -y -q --no-install-recommends openbox xfwm4 mutter dbus-x11 at-spi2-core python3-dbus python3-xlib xclip adwaita-icon-theme gnome-calculator xdotool x11-utils gnome-text-editor nautilus mousepad imagemagick kcalc >/dev/null
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          go() { xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" dbus-run-session -- bash -c "$WM >/tmp/wm.log 2>&1 & sleep 4; gsettings set org.gnome.desktop.interface toolkit-accessibility true || true; "'"$@"' bash "$@"; }
+          python3 tmp-linux/why.py .; cp app/controls/linux.js new.js
+          for v in new; do cp $([ $v = old ] && echo tmp-linux/old-linux.js || echo new.js) app/controls/linux.js; echo "VERSION $v"; KCALC=1 TO="300 120" N=3 go node tmp-linux/real-linux.js . || true; done
+          APPS="gnome-calculator gnome-text-editor nautilus" PRESS="7,Open,Main menu,Main Menu" go node tmp-linux/apps.js .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: "shots-${{ matrix.os }}-${{ strategy.job-index }}", path: shots }

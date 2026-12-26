@@ -1,0 +1,9 @@
+// Does a GTK 4 app survive typing, with and without Opensky reading where the keyboard is?
+const { spawn, execFileSync } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const { platformAccess } = require(path.resolve(process.argv[2], "app/controls/platform")); const sh = (s) => { try { return execFileSync("bash", ["-c", s], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] }).trim(); } catch (e) { return "?" + String(e.stderr || e.message).slice(0, 80); } };
+(async () => { for (const how of ["nothing", "focus before", "focus after", "snapshot before", "a second of nothing"]) for (let i = 0; i < 2; i++) {
+  const access = platformAccess(); fs.writeFileSync("/tmp/a.txt", ""); let err = ""; const app = spawn("gnome-text-editor", ["/tmp/a.txt"], { stdio: ["ignore", "ignore", "pipe"] }); app.stderr.on("data", (d) => (err += d)); await wait(5000); const say = [];
+  if (how === "focus before") say.push("focus " + JSON.stringify(await access.focus())?.slice(0, 200)); if (how === "snapshot before") say.push("snapshot " + JSON.stringify(await access.run("snapshot"))?.slice(0, 120)); await wait(300); say.push("alive " + (app.exitCode ?? app.signalCode ?? "yes"));
+  sh("xdotool type --delay 30 'Buy milk'"); await wait(500); say.push("after typing " + (app.exitCode ?? app.signalCode ?? "yes")); if (how === "focus after") say.push("focus " + JSON.stringify(await access.focus())?.slice(0, 200)); await wait(800); say.push("then " + (app.exitCode ?? app.signalCode ?? "yes")); sh("xdotool key ctrl+s"); await wait(900);
+  console.log("ALIVE", how, i, "|", say.join(" | "), "| file", JSON.stringify(fs.readFileSync("/tmp/a.txt", "utf8")), "|", err.replace(/\s+/g, " ").slice(-400)); app.kill("SIGKILL"); access.close(); await wait(700);
+} process.exit(0); })();
