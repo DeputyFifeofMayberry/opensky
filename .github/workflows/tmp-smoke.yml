@@ -1,0 +1,19 @@
+name: Smoke at other sizes (temporary)
+on: { push: { branches: [test/smoke-scale] } }
+permissions: { contents: read }
+jobs:
+  smoke:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-24.04], scale: ["1.25", "1.5"], what: [before, after] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts && node node_modules/electron/install.js
+      - shell: bash
+        run: |
+          if [ "${{ matrix.what }}" = before ]; then git checkout -q origin/main -- scripts/smoke.js; fi
+          if [ "$RUNNER_OS" = Linux ]; then sudo -n apt-get update -q >/dev/null; sudo -n apt-get install -y -q --no-install-recommends xvfb xdotool openbox dbus-x11 >/dev/null; sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true; sudo chown root node_modules/electron/dist/chrome-sandbox; sudo chmod 4755 node_modules/electron/dist/chrome-sandbox; X="xvfb-run -a -s '-screen 0 1920x1080x24'"; fi
+          eval "$X node scripts/start.js scripts/smoke.js --force-device-scale-factor=${{ matrix.scale }}" 2>&1 | tail -30
