@@ -152,5 +152,38 @@ module.exports = async function checkControls(bar) {
       controller.abort();
     }
   }
+  // A long drag shows both ends, each in its own picture, and an arrow.
+  const controller = new AbortController();
+  const signal = AbortSignal.any([
+    controller.signal,
+    AbortSignal.timeout(10000),
+  ]);
+  const painted = once(ipcMain, "opensky:painted", { signal });
+  const drag = { action: "drag", x: 0, y: 0, toX: 1000, toY: 1000 };
+  const approval = approve(
+    { step: drag, frame: image(255), kind: "move", signal: controller.signal },
+    (text, values) => translate("en", text, values),
+    {
+      display: { ...primary, bounds: { ...primary.bounds, width: 640 } },
+      globalKeys: false,
+    },
+  );
+  try {
+    const result = await Promise.race([painted, approval.then(() => null)]);
+    assert(result, "The question about a drag closed before rendering");
+    assert.equal(
+      await result[0].sender.executeJavaScript(
+        `["start", "end"].every((id) => {
+          const image = document.getElementById(id);
+          return image.naturalWidth && image.getBoundingClientRect().width;
+        }) && !!document.getElementById("arrow").getTotalLength() &&
+          document.getElementById("title").textContent === "Drag this?"`,
+      ),
+      true,
+    );
+  } finally {
+    controller.abort();
+  }
+  assert.equal(await approval, false);
   console.log("Action review isolation, approval and cancellation passed");
 };

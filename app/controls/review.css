@@ -33,13 +33,30 @@ section {
   overflow: auto;
   white-space: pre-wrap;
 }
-#picture {
+#picture,
+#drag {
   background: var(--color-well);
   border-radius: var(--radius-tile);
   height: 104px;
   margin-bottom: 14px;
   overflow: hidden;
   position: relative;
+}
+#drag .crop {
+  inset: 0;
+  overflow: hidden;
+  position: absolute;
+}
+#drag.far .crop {
+  right: 186px;
+}
+#drag.far #far {
+  left: 186px;
+  right: 0;
+}
+#drag img {
+  display: block;
+  position: absolute;
 }
 #preview {
   display: block;
@@ -50,7 +67,8 @@ section {
   height: 100%;
   object-fit: contain;
 }
-#ring {
+#ring,
+.end {
   border: 3px solid var(--color-sky);
   border-radius: var(--radius-control);
   box-shadow: 0 0 0 2px var(--color-primary);
@@ -58,6 +76,21 @@ section {
   position: absolute;
   transform: translate(-50%, -50%);
   width: 40px;
+}
+#drag svg {
+  fill: none;
+  height: 100%;
+  inset: 0;
+  position: absolute;
+  stroke: var(--color-sky);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 4;
+  width: 100%;
+}
+#under {
+  stroke: var(--color-primary);
+  stroke-width: 8;
 }
 #how {
   color: var(--color-text-2);

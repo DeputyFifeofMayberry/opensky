@@ -57,7 +57,7 @@ const verbs = {
   right_click: "Right-click “{name}”?",
 };
 function question(
-  { step, item, kind, app, words = "", hand, browser },
+  { step, item, kind, app, words = "", hand, browser, ends },
   tr,
   { voice = false, keys = "", platform = process.platform } = {},
 ) {
@@ -88,10 +88,28 @@ function question(
         : "Opensky will click “{name}”.",
       { name, app: where },
     );
-  // What the click, key or text does, in the plainest terms we have.
+  // Without a name and both places, only the picture can tell.
+  const dragging = () => {
+    const from = ends?.from?.name,
+      to = ends?.to?.name;
+    if (!name || !from || !to)
+      return tr(
+        "Opensky can’t read what it will drag. Check the picture first.",
+      );
+    const thing = visible(name);
+    return ends.same
+      ? tr("Opensky will drag “{name}” in {app}.", { name: thing, app: from })
+      : tr("Opensky will drag “{name}” from {from} to {to}.", {
+          name: thing,
+          from,
+          to,
+        });
+  };
+  // What the click, drag, key or text does, in the plainest terms we have.
   const effect = () => {
     if (action === "type") return "“" + visible(step.text) + "”";
     if (action === "press") return pressing();
+    if (action === "drag") return dragging();
     if (name) return clicking();
     return tr(
       "Opensky can’t read what this button does. Check the picture first.",
@@ -119,8 +137,14 @@ function question(
     no = "Don’t send";
   } else if (kind === "run") {
     title = tr("Run this command?");
-    details = action === "type" ? effect() : words ? visible(words) : effect();
+    details =
+      words && action !== "type" && action !== "drag"
+        ? visible(words)
+        : effect();
     no = "Don’t run";
+  } else if (action === "drag") {
+    title = tr("Drag this?");
+    details = effect();
   } else if (kind === "move") {
     title = tr("Move or rename this?");
     details = effect();

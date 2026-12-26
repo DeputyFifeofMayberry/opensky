@@ -283,7 +283,93 @@ const wait = 24000;
 // A click that was already on its way shouldn't answer a new question.
 const settle = 400;
 
-function pictureOf(step, frame, item) {
+// Where a drag's picture shows what, in a box of 320 by 104. Both ends get a
+// ring. If they don't fit at their real size, each gets its own close-up, with
+// the start on the left. `wide` is the width of the screen as its person sees it.
+const box = { width: 320, height: 104 };
+const closeUp = 134;
+const room = { x: 50, y: 26 }; // Between an end and the edge of the box.
+function dragView({ width, height }, step, wide = width) {
+  const real = wide / width;
+  const start = { x: (step.x * width) / 1000, y: (step.y * height) / 1000 };
+  const end = { x: (step.toX * width) / 1000, y: (step.toY * height) / 1000 };
+  const across = end.x - start.x,
+    down = end.y - start.y;
+  const middle = box.height / 2;
+  // What lies past the edge of the screen stays empty, so an end there is still
+  // in the middle of its picture.
+  const crop = (center, left, size, scale) => {
+    const x0 = center.x - size / 2 / scale,
+      y0 = center.y - middle / scale;
+    const x = Math.min(width - 1, Math.max(0, Math.floor(x0))),
+      y = Math.min(height - 1, Math.max(0, Math.floor(y0)));
+    const right = Math.min(width, Math.ceil(x0 + size / scale)),
+      bottom = Math.min(height, Math.ceil(y0 + box.height / scale));
+    return {
+      x,
+      y,
+      width: Math.max(1, right - x),
+      height: Math.max(1, bottom - y),
+      left: left + (x - x0) * scale,
+      top: (y - y0) * scale,
+    };
+  };
+  let scale = real,
+    crops,
+    from,
+    to;
+  if (
+    Math.abs(across) * real <= box.width - 2 * room.x &&
+    Math.abs(down) * real <= box.height - 2 * room.y
+  ) {
+    // Ends close together get larger, so there's space for an arrow.
+    const apart = Math.hypot(across, down) * real;
+    scale *= Math.min(3, Math.max(1, 60 / apart));
+    const center = { x: start.x + across / 2, y: start.y + down / 2 };
+    crops = [crop(center, 0, box.width, scale)];
+    const place = (sign) => ({
+      x: box.width / 2 + (sign * across * scale) / 2,
+      y: middle + (sign * down * scale) / 2,
+    });
+    from = place(-1);
+    to = place(1);
+  } else {
+    const second = box.width - closeUp;
+    crops = [crop(start, 0, closeUp, scale), crop(end, second, closeUp, scale)];
+    from = { x: closeUp / 2, y: middle };
+    to = { x: second + closeUp / 2, y: middle };
+  }
+  const apart = Math.hypot(to.x - from.x, to.y - from.y);
+  const ring = Math.min(40, Math.max(12, apart * 0.4));
+  const way = { x: (to.x - from.x) / apart, y: (to.y - from.y) / apart };
+  const along = (point, far) => ({
+    x: point.x + way.x * far,
+    y: point.y + way.y * far,
+  });
+  // From ring to ring. If there's no space, it still points at the end.
+  const gap = ring / 2 + 7;
+  const arrow =
+    apart - 2 * gap >= 16
+      ? [along(from, gap), along(to, -gap)]
+      : [along(to, -16), to];
+  return { scale, crops, from, to, ring, arrow };
+}
+
+function pictureOf(step, frame, item, wide) {
+  if (step.action === "drag") {
+    const image = nativeImage.createFromDataURL(frame),
+      size = image.getSize();
+    if (!size.width || !size.height)
+      throw Error("Cannot check the current screen.");
+    const view = dragView(size, step, wide);
+    const crops = view.crops.map(({ left, top, ...rect }) => ({
+      picture: image.crop(rect).toDataURL(),
+      left,
+      top,
+      width: rect.width * view.scale,
+    }));
+    return { drag: { ...view, crops } };
+  }
   if (step.action.includes("click")) {
     const marker = {};
     const picture = region(frame, step, marker).toDataURL();
@@ -335,7 +421,12 @@ function approve(
   const mac = process.platform === "darwin";
   const keys = globalKeys ? (mac ? "⌘ ⇧ Return" : "Ctrl + Shift + Enter") : "";
   const words = question(proposal, tr, { voice: !!listen, keys });
-  const { picture, marker } = pictureOf(step, frame, proposal.item);
+  const { picture, marker, drag } = pictureOf(
+    step,
+    frame,
+    proposal.item,
+    (display || screen.getPrimaryDisplay()).bounds?.width,
+  );
   return new Promise((resolve) => {
     const { workArea } = display || screen.getPrimaryDisplay();
     const { x, y, height } = workArea;
@@ -470,6 +561,7 @@ function approve(
           locale,
           picture,
           marker,
+          drag,
           platform: process.platform,
           waiting: tr("Waiting for you"),
           stop: tr("Stop"),
@@ -483,6 +575,7 @@ function approve(
 }
 module.exports = {
   approve,
+  dragView,
   patchMatches,
   leftText,
   smallChange,

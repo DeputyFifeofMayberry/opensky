@@ -110,12 +110,33 @@ UAT: none (runs in the last phase)
 
 | Step | What differed | What you did | Intent still met? |
 |---|---|---|---|
+| 2 | One screen name can hold one picture. | Drew two screens: `ask-drag` (short) and `ask-drag-far` (long). | Yes |
+| 2 | `test/design.test.js` wants every screen in `PRODUCT.md`. | Added both pictures there, marked "not built yet". Step 4 removes that mark there and in `design/FLOWS.md`. | Yes |
+| 2 | `npm run design:screens` cut off the bottom of the pictures on this PC and didn’t exit. | Took the pictures with a temporary copy of the script that sets the window height again and ignores the failed cleanup of its profile folder. The script in the repo is unchanged. | Yes |
+| 4 | R2 has no text for a drag with a name but without a known app at one end. | It says "Opensky can’t read what it will drag. Check the picture first." No new text was added. | Yes |
+| 4 | The picture needs the screen's real width, and both parts of a long drag need their own image. | `dragView` in `review.js` works out the places, and `review-preload.js` draws them. | Yes |
+| 4 | Ends less than 60 pixels apart leave no space for an arrow. | The picture is enlarged, up to three times. | Yes |
+| 4 | An end at the edge of the screen would have its ring cut off. | The end stays in the middle, and the part past the edge is dark. | Yes |
+| 4 | Earlier typed words replaced the detail of a "run" question. | A drag always names what it drags. | Yes |
+| 4 | `npm run smoke` had no drag question. | Added one to `scripts/smoke-controls.js`. | Yes |
 
 ## Verification
 
 | Item | Result (pass, fail, not checked, waiting for user) | Evidence |
 |---|---|---|
+| R1 | pass | `approval.test.js`: "Drag this?", and today's title for pay, delete, send and run |
+| R2 | pass | `approval.test.js`: all three texts, also without a name or app, and with hidden characters in the name |
+| R3 | pass | `approval.test.js`: 13 drags, near, far, in other directions and at the edges. Pictures of the app's own question, made from a sample screen, match the drawing. |
+| R4 | pass | `approval.test.js`: a hand only for pay, delete and run |
+| R5 | pass | The user's yes: "yes, approve the drawing and build phase 3" |
+| R6 | pass | `i18n.test.js`: five texts in three languages |
+| R7, I1 | pass | No existing check was changed or removed, and all pass. The `review` helper in `preload.test.js` got an optional parameter. |
+| Done check: prettier | pass | All matched files use Prettier code style |
+| Done check: `node --test` | pass | 1,891 pass, 10 skipped, 0 fail. Baseline: 1,883 pass, 10 skipped, 0 fail. |
+| Done check: `npm run smoke` | pass | Exit 0, with a long drag question |
+| Independent review, UAT | not checked | Both run in phase 4 |
 
 ## Progress
 
-- <date>: <done, next>
+- 2026-12-26: Step 1 done. Prettier passes, `node --test` gives 1,883 pass, 10 skipped, 0 fail, and `npm run smoke` passes. Step 2 drawn. The user said yes to the drawing.
+- 2026-12-26: Steps 3 to 5 done. The 8 new tests failed first, because the words, picture and translations were missing. Next: phase 4.

@@ -75,7 +75,7 @@ test("the bar receives UI data without the privileged Electron event", () => {
   assert.deepEqual(received, ["status", "Ready"]);
 });
 
-function review(decode, tall = 0) {
+function review(decode, tall = 0, data = {}) {
   const sent = [];
   const handlers = {};
   const elements = { preview: { decode, naturalWidth: 240 } };
@@ -105,6 +105,7 @@ function review(decode, tall = 0) {
     {
       picture: "sample",
       details: "<b>sample</b>",
+      ...data,
     },
   );
   return { sent, elements, ready, page: () => handlers.page() };
@@ -113,6 +114,25 @@ function review(decode, tall = 0) {
 test("a broken preview cancels the action without enabling approval", async () => {
   const { sent, elements, ready } = review(async () => {
     throw Error("unreadable sample");
+  });
+  await ready;
+  assert.deepEqual(sent, [["opensky:review", false]]);
+  assert.equal(elements.allow.onclick, undefined);
+});
+
+test("a drag whose second picture is broken can’t be allowed", async () => {
+  const { sent, elements, ready } = review(async () => {}, 0, {
+    picture: undefined,
+    drag: {
+      crops: [{ picture: "one" }, { picture: "two" }],
+      from: { x: 67, y: 52 },
+      to: { x: 253, y: 52 },
+      arrow: [
+        { x: 94, y: 52 },
+        { x: 226, y: 52 },
+      ],
+      ring: 40,
+    },
   });
   await ready;
   assert.deepEqual(sent, [["opensky:review", false]]);

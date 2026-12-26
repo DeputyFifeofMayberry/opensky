@@ -676,6 +676,7 @@ This is how Opensky earns trust. It doesn’t ask about every click, because peo
 | Click and type along the way | No | |
 | Send, post or share | Yes | Yes |
 | Move or rename | Yes | Yes |
+| Drag something on Windows (the AI can’t do this yet) | Yes, if it starts or ends in File Explorer or on the desktop, goes to another window or could cost something | Yes, unless it pays, deletes or runs something |
 | Record the screen | Yes | Yes |
 | Install something or accept terms | Yes | Yes |
 | **Pay, order or book** | Yes | No, use a click or the keys |
@@ -700,10 +701,10 @@ This is how Opensky earns trust. It doesn’t ask about every click, because peo
 | **ASK-1** | Only a person can approve. Time running out, an AI’s answer or something on a page never can. |
 | **ASK-2** | No answer within 24 seconds means no. |
 | **ASK-3** | “Allow” covers one action. The next one asks again. |
-| **ASK-4** | The question names the button or key and the app, and shows the exact words with hidden characters made visible. Key names such as “Page Up” and “Page Down” keep both words, including after a modifier, and the Windows key is called “Super” on Linux. The question never shows the AI’s own description of its plan. |
+| **ASK-4** | The question names the button or key and the app, and shows the exact words with hidden characters made visible. Key names such as “Page Up” and “Page Down” keep both words, including after a modifier, and the Windows key is called “Super” on Linux. The question never shows the AI’s own description of its plan. For a drag it names what moves and the apps it moves between, and the picture shows both ends and an arrow. If it can’t read one of those names, it says so and points to the picture. |
 | **ASK-5** | Saying “Allow” counts only if it’s the whole sentence and was said after the question appeared. It’s always recognized on your computer, and never sent to an AI. |
 | **ASK-5a** | The question’s voice indicator measures only the current microphone block. Only complete 20 ms blocks count toward the quiet period before a spoken answer. Closing the question discards late answers. |
-| **ASK-6** | Paying, deleting, running a command and a shortcut Opensky doesn’t know need a click or the keys. A video playing on your computer could say “Allow” too. If Opensky can’t read a button, the question shows a picture of it, and you can answer by voice. |
+| **ASK-6** | Paying, deleting, running a command and a shortcut Opensky doesn’t know need a click or the keys. A video playing on your computer could say “Allow” too. If Opensky can’t read a button or what it will drag, the question shows a picture of it, and you can answer by voice. |
 | **ASK-7** | Saying no is easier than saying yes. “No”, “Stop”, “Cancel” and the words on the other button all work, and so does “stop” in another language. |
 | **ASK-8** | The effect the AI declares for a step can add a question. It can’t take away one that Opensky has its own reason for. Changing the order of modifier keys or repeating one can’t skip a question. |
 | **ASK-9** | A click in the first 400 milliseconds is ignored, because it was probably meant for something else. Long text has to be scrolled to the end first. The keys that allow an action turn its pages, so this works without a mouse. Holding them down never allows anything. |
@@ -733,6 +734,8 @@ This is how Opensky earns trust. It doesn’t ask about every click, because peo
 </tr>
 <tr>
 <td align="center" width="33%"><img src="design/screens/settings-ask-never.jpg" width="280" alt="Ask before: never"><br>Ask before: never<br><code>settings-ask-never</code></td>
+<td align="center" width="33%"><img src="design/screens/ask-drag.jpg" width="280" alt="Drag"><br>Drag<br><code>ask-drag</code></td>
+<td align="center" width="33%"><img src="design/screens/ask-drag-far.jpg" width="280" alt="Drag a long way"><br>Drag a long way<br><code>ask-drag-far</code></td>
 </tr>
 </table>
 

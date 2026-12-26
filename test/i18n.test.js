@@ -79,6 +79,24 @@ test("a long task and a repeated action explain the pause in each language", () 
   }
 });
 
+test("a drag question and a stuck mouse button are explained in each language", () => {
+  const values = { name: "Budget.xlsx", app: "explorer", from: "A1", to: "B2" };
+  for (const locale of ["ko", "zh-Hans", "zh-Hant"])
+    for (const text of [
+      "Drag this?",
+      "Opensky will drag “{name}” in {app}.",
+      "Opensky will drag “{name}” from {from} to {to}.",
+      "Opensky can’t read what it will drag. Check the picture first.",
+      "Paused · Windows didn’t let go of the mouse button. Click once to let go.",
+    ]) {
+      const translated = translate(locale, text, values);
+      assert.notEqual(translated, translate("en", text, values), text);
+      assert.equal(translated.includes(" · "), text.includes(" · "));
+      for (const [gap, value] of Object.entries(values))
+        assert.equal(translated.includes(value), text.includes(`{${gap}}`));
+    }
+});
+
 test("privacy notices name who receives what, and keep a diagnostic as it is", () => {
   const notice =
     "Your voice and screen go to {service} until you stop. This can cost money.";

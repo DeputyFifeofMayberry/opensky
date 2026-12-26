@@ -764,6 +764,13 @@ const korean = {
   "Run this command?": "이 명령을 실행할까요?",
   "Don’t run": "실행 안 함",
   "Move or rename this?": "이동하거나 이름을 바꿀까요?",
+  "Drag this?": "드래그할까요?",
+  "Opensky will drag “{name}” in {app}.":
+    "Opensky가 {app}에서 “{name}”을(를) 드래그합니다.",
+  "Opensky will drag “{name}” from {from} to {to}.":
+    "Opensky가 “{name}”을(를) {from}에서 {to}(으)로 드래그합니다.",
+  "Opensky can’t read what it will drag. Check the picture first.":
+    "Opensky가 무엇을 드래그할지 읽을 수 없습니다. 먼저 그림을 확인하세요.",
   "Record your screen for {seconds} seconds?":
     "화면을 {seconds}초 동안 녹화할까요?",
   "Video only, no sound. It saves to your Movies folder.":
@@ -804,6 +811,8 @@ const korean = {
     "scroll, screenshot, open 또는 label을 사용하세요.",
   "Paused · The target changed. Ask again.":
     "일시 중지 · 대상이 변경되었습니다. 다시 요청하세요.",
+  "Paused · Windows didn’t let go of the mouse button. Click once to let go.":
+    "일시 중지 · Windows에서 마우스 버튼을 놓지 않았습니다. 한 번 클릭하면 놓입니다.",
   "Paused. Ask to continue.": "일시 중지됨. 계속하려면 요청하세요.",
   "Paused a repeated action. Ask to continue.":
     "반복되는 동작을 일시 중지했습니다. 계속하려면 요청하세요.",
@@ -1659,6 +1668,12 @@ const simplifiedChinese = {
   "Run this command?": "要运行此指令吗？",
   "Don’t run": "不运行",
   "Move or rename this?": "要移动或重命名吗？",
+  "Drag this?": "要拖动吗？",
+  "Opensky will drag “{name}” in {app}.": "Opensky 将在 {app} 中拖动“{name}”。",
+  "Opensky will drag “{name}” from {from} to {to}.":
+    "Opensky 将把“{name}”从 {from} 拖到 {to}。",
+  "Opensky can’t read what it will drag. Check the picture first.":
+    "Opensky 无法识别要拖动的内容。请先查看图片。",
   "Record your screen for {seconds} seconds?": "要录制屏幕 {seconds} 秒吗？",
   "Video only, no sound. It saves to your Movies folder.":
     "仅录制画面，没有声音。视频会保存到“影片”文件夹。",
@@ -1694,6 +1709,8 @@ const simplifiedChinese = {
     "请使用 scroll、screenshot、open 或 label。",
   "Paused · The target changed. Ask again.":
     "已暂停 · 目标已改变，请重新发出指令。",
+  "Paused · Windows didn’t let go of the mouse button. Click once to let go.":
+    "已暂停 · Windows 没有松开鼠标按钮。点按一次即可松开。",
   "Paused. Ask to continue.": "已暂停。如需继续，请告诉我。",
   "Paused a repeated action. Ask to continue.":
     "已暂停重复的操作。如需继续，请告诉我。",
@@ -2610,6 +2627,13 @@ const traditionalChinese = {
   "Run this command?": "要執行此指令嗎？",
   "Don’t run": "不執行",
   "Move or rename this?": "要移動或重新命名嗎？",
+  "Drag this?": "要拖曳嗎？",
+  "Opensky will drag “{name}” in {app}.":
+    "Opensky 會在 {app} 中拖曳「{name}」。",
+  "Opensky will drag “{name}” from {from} to {to}.":
+    "Opensky 會把「{name}」從 {from} 拖曳到 {to}。",
+  "Opensky can’t read what it will drag. Check the picture first.":
+    "Opensky 無法辨識要拖曳的內容。請先查看圖片。",
   "Record your screen for {seconds} seconds?": "要錄製螢幕 {seconds} 秒嗎？",
   "Video only, no sound. It saves to your Movies folder.":
     "只錄製畫面，沒有聲音。影片會儲存到「影片」資料夾。",
@@ -2645,6 +2669,8 @@ const traditionalChinese = {
     "請使用 scroll、screenshot、open 或 label。",
   "Paused · The target changed. Ask again.":
     "已暫停 · 目標已變更，請重新發出指令。",
+  "Paused · Windows didn’t let go of the mouse button. Click once to let go.":
+    "已暫停 · Windows 沒有放開滑鼠按鈕。按一下即可放開。",
   "Paused. Ask to continue.": "已暫停。如需繼續，請告訴我。",
   "Paused a repeated action. Ask to continue.":
     "已暫停重複的操作。如需繼續，請告訴我。",

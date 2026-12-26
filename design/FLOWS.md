@@ -184,6 +184,7 @@ Stop works from every state and goes straight to Idle.
 | Open, scroll, find, read, point | No | | |
 | Click and type along the way | No | | |
 | Move or rename files | Yes | How many, and where they go | `practice-3` |
+| Drag something, on Windows (the question is built, but the AI can’t drag yet) | When it starts or ends in File Explorer or on the desktop, goes to another window, or could cost something | What moves, from where to where, with both ends and an arrow in the picture. Far apart, each end gets its own close-up | `ask-drag`, `ask-drag-far` |
 | Delete anything | Yes, and not by voice | What, and whether it can be undone | `ask-delete` |
 | Send, post or share | Yes | To whom, and the exact words | `ask-send`, `ask-click` |
 | Pay, order or book | Yes, and not by voice | The amount first, then who and from what | `ask-pay` |
@@ -197,6 +198,8 @@ Stop works from every state and goes straight to Idle.
 | The other button | Stops, keeps the work and offers it again | `ask-cancelled` |
 | Nothing for 24 seconds | Cancels, says nothing was sent | `ask-timeout` |
 | Moving the mouse somewhere else | Nothing. The question stays until it’s answered or times out | |
+
+A drag uses the same answers. After “no” or no answer, nothing has moved: `ask-cancelled`, `ask-timeout`. If either end changes before the drag starts, nothing is pressed. If Opensky can’t tell whether the drag worked, it doesn’t repeat it: `off-unsure`.
 
 “Allow” counts only when it’s the whole sentence and it was said after the question appeared. Paying and deleting need a click or a key, because a video playing on the computer could say it too. Saying the other button always works.
 

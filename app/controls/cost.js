@@ -240,12 +240,15 @@ function cost(
 }
 
 // A video playing on this computer could say “Allow”. Money, deletion and
-// terminal commands need a hand, and so do keys nobody knows. For a click that
-// nobody can name, the question shows a picture, and the voice is enough.
+// terminal commands need a hand, and so do keys nobody knows. For a click or a
+// drag that nobody can name, the question shows a picture, and the voice is
+// enough.
 function needsHand(step, kind) {
   return (
     ["pay", "delete", "run"].includes(kind) ||
-    (kind === "unknown" && !step.action.includes("click"))
+    (kind === "unknown" &&
+      !step.action.includes("click") &&
+      step.action !== "drag")
   );
 }
 module.exports = { cost, effects, named, needsHand, terminals };

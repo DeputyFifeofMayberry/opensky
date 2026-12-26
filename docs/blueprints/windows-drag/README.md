@@ -82,3 +82,4 @@ After each phase, the builder adds one line: date, phase, result, and any deviat
 
 - 2026-12-26, phase 1: built, and every requirement passes. `npm run smoke` still fails on this PC, also without the change. No deviation touched an Intent or G line.
 - 2026-12-26, phase 2: built, and every requirement passes. The AI still can't use drag. `npm run smoke` wasn't run. No deviation touched an Intent or G line.
+- 2026-12-26, phase 3: built, and every requirement passes. `npm run smoke` passes on this PC now. The AI still can't use drag. No deviation touched an Intent or G line.

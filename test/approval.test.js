@@ -5,6 +5,7 @@ const { question, visible } = require("../app/controls/question");
 const { Answer, spokenAnswer } = require("../app/controls/answer");
 const { loudness } = require("../app/wave");
 const { Guard } = require("../app/controls/guard");
+const { dragView } = require("../app/controls/review");
 const { translate } = require("../app/i18n");
 const tr = (text, values) => translate("en", text, values);
 
@@ -781,4 +782,163 @@ test("the setting for questions counts for a drag, and a workflow always asks", 
     await guard.before(drag("none"), async () => {}, { requireReview });
     assert.equal(asked.length, count, mode + requireReview);
   }
+});
+
+const askDrag = (proposal, options) =>
+  question(
+    {
+      step: drag("none"),
+      item: item("Budget.xlsx"),
+      kind: "move",
+      ends: { from: explorer, to: explorer, same: true },
+      ...proposal,
+    },
+    tr,
+    options,
+  );
+const unread = "Opensky can’t read what it will drag. Check the picture first.";
+
+test("a drag question names what moves and where", () => {
+  const here = askDrag();
+  assert.equal(here.title, "Drag this?");
+  assert.equal(here.details, "Opensky will drag “Budget.xlsx” in explorer.");
+  assert.equal(here.no, "Cancel");
+  const chrome = { id: "chrome.exe", name: "chrome" };
+  for (const kind of ["move", "agree", "unknown", null])
+    assert.deepEqual(
+      Object.values(
+        askDrag({ kind, ends: { from: explorer, to: chrome, same: false } }),
+      ).slice(0, 2),
+      [
+        "Drag this?",
+        "Opensky will drag “Budget.xlsx” from explorer to chrome.",
+      ],
+    );
+  // Two windows of one app are still two places.
+  assert.match(
+    askDrag({ ends: { from: explorer, to: explorer, same: false } }).details,
+    /from explorer to explorer\.$/,
+  );
+});
+
+test("a drag question never guesses a name or a place it can’t read", () => {
+  assert.equal(askDrag({ item: null }).details, unread);
+  for (const ends of [
+    undefined,
+    { from: null, to: explorer, same: false },
+    { from: explorer, to: null, same: false },
+    { from: null, to: null, same: true },
+  ])
+    assert.equal(askDrag({ ends }).details, unread);
+  // A name comes from the screen, so it can’t hide or fill in anything.
+  const { details } = askDrag({ item: item("a\u202Efdp {app}\nb") });
+  assert.equal(
+    details,
+    "Opensky will drag “a[U+202E]fdp {app}↵\nb” in explorer.",
+  );
+});
+
+test("a drag that pays, deletes, sends or runs something keeps that title", () => {
+  for (const [kind, title, no] of [
+    ["pay", "Pay for this?", "Don’t pay"],
+    ["delete", "Delete this?", "Keep it"],
+    ["send", "Send this?", "Don’t send"],
+    ["run", "Run this command?", "Don’t run"],
+  ]) {
+    // Words typed earlier don’t replace what is dragged.
+    const asked = askDrag({ kind, words: "Hi" });
+    assert.equal(asked.title, title);
+    assert.equal(asked.no, no);
+    assert.match(asked.details, /drag “Budget\.xlsx” in explorer\.$/);
+    assert.equal(askDrag({ kind, item: null }).details, unread);
+  }
+});
+
+test("a voice can allow a drag, but not one that pays, deletes or runs", () => {
+  for (const kind of [
+    "pay",
+    "delete",
+    "run",
+    "send",
+    "move",
+    "unknown",
+    null,
+  ]) {
+    const hand = needsHand(drag("none"), kind);
+    assert.equal(hand, ["pay", "delete", "run"].includes(kind), kind);
+    assert.equal(askDrag({ kind, hand }, { voice: true }).spoken, !hand);
+  }
+  assert(needsHand(press("primary+shift+k"), "unknown"));
+});
+
+const screenSize = { width: 1920, height: 1080 };
+const at = (x, y, toX, toY) => ({
+  action: "drag",
+  x: (x / 1920) * 1000,
+  y: (y / 1080) * 1000,
+  toX: (toX / 1920) * 1000,
+  toY: (toY / 1080) * 1000,
+});
+// Where the pictures show a place of the screen.
+const shown = (view, crop, x, y) => ({
+  x: crop.left + (x - crop.x) * view.scale,
+  y: crop.top + (y - crop.y) * view.scale,
+});
+const near = (a, b, why) =>
+  assert(Math.hypot(a.x - b.x, a.y - b.y) <= 1, why + JSON.stringify([a, b]));
+
+test("the picture of a drag shows both ends and an arrow, near or far", () => {
+  for (const [why, points, count] of [
+    ["short", [900, 500, 1086, 500], 1],
+    ["left", [1086, 500, 900, 520], 1],
+    ["up", [900, 540, 900, 500], 1],
+    ["just fits", [800, 500, 1020, 552], 1],
+    ["just too wide", [800, 500, 1021, 500], 2],
+    ["just too high", [800, 500, 800, 553], 2],
+    ["far", [100, 100, 1800, 900], 2],
+    ["far to the left and up", [1800, 900, 100, 100], 2],
+    ["close together", [900, 500, 912, 500], 1],
+    ["almost the same place", [900, 500, 901, 500], 1],
+    ["to the left edge", [100, 500, 0, 500], 1],
+    ["to a far corner", [900, 500, 1920, 1080], 2],
+    ["along the upper edge", [0, 0, 200, 0], 1],
+  ]) {
+    const [x, y, toX, toY] = points;
+    const view = dragView(screenSize, at(...points));
+    assert.equal(view.crops.length, count, why);
+    near(shown(view, view.crops[0], x, y), view.from, why);
+    near(shown(view, view.crops.at(-1), toX, toY), view.to, why);
+    for (const { x, y } of [view.from, view.to]) {
+      const half = view.ring / 2 + 2;
+      assert(x >= half && x <= 320 - half, why + x);
+      assert(y >= half && y <= 104 - half, why + y);
+    }
+    // Never smaller than on the screen, and never outside of it.
+    assert(view.scale >= 1, why);
+    for (const crop of view.crops) {
+      assert(crop.width >= 1 && crop.height >= 1, why);
+      assert(crop.x >= 0 && crop.x + crop.width <= 1920, why);
+      assert(crop.y >= 0 && crop.y + crop.height <= 1080, why);
+    }
+    const [tail, tip] = view.arrow;
+    const length = Math.hypot(tip.x - tail.x, tip.y - tail.y);
+    assert(length >= 15.9, why + length);
+    // It points from the start to the end.
+    const way = [view.to.x - view.from.x, view.to.y - view.from.y];
+    assert((tip.x - tail.x) * way[0] + (tip.y - tail.y) * way[1] > 0, why);
+    if (count === 1) assert((toX - x) * way[0] + (toY - y) * way[1] > 0, why);
+    else assert(way[0] > 0 && way[1] === 0, why);
+  }
+});
+
+test("the picture of a drag keeps the real size on a scaled screen", () => {
+  // 3840 pixels for a screen that is 1920 wide to its person.
+  const view = dragView(
+    { width: 3840, height: 2160 },
+    at(900, 500, 1100, 500),
+    1920,
+  );
+  assert.equal(view.scale, 0.5);
+  assert.equal(view.crops.length, 1);
+  assert.equal(Math.round(view.to.x - view.from.x), 200);
 });

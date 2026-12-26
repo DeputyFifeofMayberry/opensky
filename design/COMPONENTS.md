@@ -79,13 +79,13 @@ A mountain ridge that rises with the voice. It proves the microphone works, so i
 
 ## Approval
 
-`.pic` is its picture · see `ask-send`, `ask-click`, `ask-pay`
+`.pic` is its picture · see `ask-send`, `ask-click`, `ask-drag`, `ask-drag-far`, `ask-pay`
 
 A sheet that asks one question.
 
 1. **The question**, `heading`. It names the action and what it touches: “Send this to Sam?”, “Pay $95.00?”
 2. **Exactly what**, `label` in `text-2`. The real words, amount or place. Never a summary by the AI of its own plan.
-3. **A picture**, 104 high, when Opensky will click something whose name might mislead. It’s a crop of the real screen with the target ringed.
+3. **A picture**, 104 high, when Opensky will click something whose name might mislead. It’s a crop of the real screen with the target ringed. A drag has a ring at both ends and an arrow from start to end. If both ends don’t fit at their real size, it shows two close-ups side by side, start on the left.
 4. **Two buttons**, equal width. The way out is on the left and says what it does: “Don’t send”. **Allow** is on the right.
 5. **What to say**, when voice is on: “Say ‘Allow’ or ‘Don’t send’”. Paying and deleting say “Click Allow to pay. Voice can’t approve this.”
 
