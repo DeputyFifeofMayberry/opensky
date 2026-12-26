@@ -47,8 +47,14 @@ function setup(replies, overrides = {}) {
 test("local vision rejects a blank answer when no steps ran", async () => {
   for (const provider of ["ollama", "studio"]) {
     for (const replies of [
-      [{ answer: "", steps: [] }],
-      [{ answer: "   ", steps: [] }],
+      [
+        { answer: "", steps: [] },
+        { answer: "", steps: [] },
+      ],
+      [
+        { answer: "   ", steps: [] },
+        { answer: "   ", steps: [] },
+      ],
       [
         {
           answer: "",

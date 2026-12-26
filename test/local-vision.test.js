@@ -779,3 +779,281 @@ test("a model in Studio pauses after 20 rounds instead of calling it a failure",
   assert.equal(acted.length, 20);
   assert.deepEqual(errors, [longPause]);
 });
+
+// Raw replies to each kind of local server.
+const click = (x) => ({ action: "click", effect: "none", x, y: 5 });
+const act = (...steps) => JSON.stringify({ answer: "", steps });
+const say = (answer) => JSON.stringify({ answer, steps: [] });
+const cut = (content) => ({ content, reason: "length" });
+function scripted(provider, replies, overrides = {}) {
+  const requests = [],
+    actions = [];
+  let frames = 0;
+  const all = setup(
+    {
+      provider,
+      ...(provider === "ollama" ? { model: "test" } : {}),
+      server: async () => "http://127.0.0.1:1/secret",
+      frame: async () => {
+        frames++;
+        return "data:image/jpeg;base64,YWJj";
+      },
+      act: async (steps) => void actions.push(...steps),
+      ...overrides,
+    },
+    async (url, options) => {
+      if (url.endsWith("/v1/models")) return studioInfo();
+      if (url.endsWith("/api/show")) return ok({ capabilities: ["vision"] });
+      requests.push(JSON.parse(options.body).messages);
+      const reply = replies.shift();
+      assert.notEqual(reply, undefined, "One request too many");
+      const { content = reply, reason = "stop" } = reply;
+      const message = { content };
+      return provider === "ollama"
+        ? ok({ message, done: true, done_reason: reason })
+        : ok({ choices: [{ message, finish_reason: reason }] });
+    },
+  );
+  return { ...all, requests, actions, frames: () => frames };
+}
+const task = '{"kind":"do"}';
+const popup = (message, connection) =>
+  trouble(message, { connection, platform: "win32", tr: (s) => s }).id;
+
+for (const provider of ["ollama", "studio", "here"]) {
+  const first = provider === "here" ? [task] : [];
+  test(
+    provider + " can correct every rejected plan that follows a usable one",
+    async () => {
+      const { client, errors, done, actions, frames } = scripted(provider, [
+        ...first,
+        act(click(1920)),
+        act(click(100)),
+        act(click(300)),
+        act(click(1920)),
+        act(click(500)),
+        say("Saved"),
+      ]);
+      await client.ask("Click Save");
+      assert.deepEqual(errors, []);
+      assert.deepEqual(actions, [100, 300, 500].map(click));
+      assert.deepEqual(done, ["Saved"]);
+      assert.equal(frames(), 4, "A correction is about the same picture");
+    },
+  );
+
+  test(provider + " can correct a reply that can’t be used once", async () => {
+    for (const slip of [
+      "private words",
+      '{"private":',
+      ...(provider === "here" ? [] : ["null", '"private"', "[]", "{}"]),
+      '{"steps":"private","answer":""}',
+      say(""),
+      say("  "),
+      "",
+      cut(act(click(9))),
+      act(click(5), { ...click(6), effect: "private" }),
+    ]) {
+      const run = scripted(provider, [
+        ...first,
+        slip,
+        act(click(7)),
+        say("Saved"),
+      ]);
+      await run.client.ask("Click Save");
+      assert.deepEqual([run.errors, run.done], [[], ["Saved"]]);
+      assert.deepEqual(run.actions, [click(7)]);
+      assert.doesNotMatch(JSON.stringify(run.requests), /private/);
+      assert.deepEqual(run.client.history, [
+        { role: "user", content: "Click Save" },
+        { role: "assistant", content: "Saved" },
+      ]);
+
+      const twice = scripted(provider, [...first, slip, slip]);
+      await twice.client.ask("Click Save");
+      assert.deepEqual([twice.actions, twice.done], [[], []]);
+      assert.equal(twice.errors.length, 1);
+      if (!slip.reason)
+        assert.equal(popup(twice.errors[0], provider), "unusable");
+    }
+  });
+
+  test(
+    provider + " never calls a missing step done, or corrects a filtered reply",
+    async () => {
+      for (const silence of [say(""), "", " \n"]) {
+        const done = scripted(provider, [...first, act(click(5)), silence]);
+        await done.client.ask("Click Save");
+        assert.deepEqual([done.done, done.errors], [["Done"], []]);
+      }
+      const missing = scripted(provider, [
+        ...first,
+        act(click(5)),
+        act(click(1920)),
+        say(""),
+      ]);
+      await missing.client.ask("Click Save");
+      assert.deepEqual([missing.done, missing.actions], [[], [click(5)]]);
+      assert.equal(popup(missing.errors[0], provider), "unusable");
+      const filtered = scripted(provider, [
+        ...first,
+        { content: act(click(5)), reason: "content_filter" },
+      ]);
+      await filtered.client.ask("Click Save");
+      assert.deepEqual([filtered.actions, filtered.errors.length], [[], 1]);
+    },
+  );
+}
+
+test("a local reply about the conversation gets one correction", async () => {
+  for (const slip of ["", cut("private words")]) {
+    const { client, errors, done, requests, frames } = scripted("ollama", [
+      say("Blue"),
+      slip,
+      "You asked which one.",
+    ]);
+    await client.ask("Which one?");
+    await client.ask("What did I just ask?");
+    assert.deepEqual([errors, done], [[], ["Blue", "You asked which one."]]);
+    assert.equal(frames(), 1);
+    assert.doesNotMatch(JSON.stringify(requests), /private/);
+    assert.equal(client.history.length, 4);
+  }
+});
+
+test("the private model can correct how it sorts and what it answers", async () => {
+  const question = '{"kind":"answer"}';
+  for (const replies of [
+    ["private words", question, "Blue"],
+    ["null", question, "Blue"],
+    [cut(question), question, "Blue"],
+    [question, " ", "Blue"],
+    [question, cut("private words"), "Blue"],
+    ["", question, "", "Blue"],
+  ]) {
+    const { client, errors, done, requests, frames } = scripted(
+      "here",
+      replies,
+    );
+    await client.ask("What color is it?");
+    assert.deepEqual([errors, done], [[], ["Blue"]]);
+    assert.equal(frames(), 1);
+    assert.doesNotMatch(JSON.stringify(requests), /private/);
+  }
+  for (const replies of [
+    ["private words", "private words"],
+    ["{}", "[]"],
+    [question, "", ""],
+  ]) {
+    const { client, errors, done } = scripted("here", replies);
+    await client.ask("What color is it?");
+    assert.deepEqual(done, []);
+    assert.deepEqual(
+      errors.map((e) => popup(e, "here")),
+      ["unusable"],
+    );
+    assert.doesNotMatch(errors[0], /private/);
+  }
+});
+
+test("Stop during a local correction discards it", async () => {
+  const run = scripted("studio", [act(click(1920)), act(click(7))]);
+  const { request } = run.client;
+  run.client.request = (...args) => {
+    const reply = request(...args);
+    if (run.requests.length === 2) run.client.interrupt();
+    return reply;
+  };
+  await run.client.ask("Click Save");
+  assert.equal(run.requests.length, 2);
+  assert.deepEqual([run.actions, run.done, run.errors], [[], [], []]);
+});
+
+test("local corrections count toward the 20 rounds", async () => {
+  for (const sorting of [[task], ["", task]]) {
+    const plans = Array.from({ length: 21 }, (_, i) =>
+      act(click(i % 2 ? i * 40 : 1920)),
+    );
+    const run = scripted("here", [...sorting, ...plans]);
+    await run.client.ask("Play the game");
+    assert.deepEqual(run.errors, [longPause]);
+    assert.equal(run.requests.length, 21);
+  }
+});
+
+test("a local correction stays in the close-up and keeps Stop until it acts", async () => {
+  const image = "data:image/jpeg;base64,";
+  const region = { x: 300, y: 200, w: 150, h: 100 };
+  const log = [];
+  const run = scripted(
+    "studio",
+    [
+      act({ action: "zoom", ...region, effect: "none" }),
+      act({ action: "scroll", dy: 90, effect: "none" }),
+      act({ ...click(400), y: 250 }),
+      say("Found"),
+    ],
+    {
+      frame: async () => image + "YWJj",
+      zoom: async () => ({
+        frame: image + "YWJk",
+        image: image + "YWJl",
+        region,
+      }),
+      showStop: () => {
+        log.push("show");
+        return async () => void log.push("hide");
+      },
+    },
+  );
+  await run.client.ask("Click the icon");
+  assert.deepEqual([run.errors, run.done], [[], ["Found"]]);
+  assert.deepEqual(run.actions, [{ ...click(360), y: 225 }]);
+  assert.match(
+    JSON.stringify(run.requests[2].at(-1)),
+    /In a close-up, send one/,
+  );
+  assert.deepEqual(log, ["show", "hide", "show", "hide", "show"]);
+});
+
+test("a blank reply to a pointing request is asked again once", async () => {
+  const run = scripted("ollama", ["", "[120,190]"]);
+  await run.client.ask("point to the Save button");
+  assert.deepEqual(run.errors, []);
+  assert.equal(run.actions[0].action, "label");
+  assert.equal(run.requests.length, 2);
+});
+
+test("steps that weren’t sent don’t make an empty local reply the end", async () => {
+  const run = scripted("ollama", [act(click(5)), say(""), say("Blocked")], {
+    bind: () =>
+      Object.assign(async () => "It was not sent.", { unsent: () => true }),
+  });
+  await run.client.ask("Click Save");
+  assert.deepEqual([run.errors, run.done], [[], ["Blocked"]]);
+});
+
+test("a local model can correct a click at the edge of a close-up once", async () => {
+  const image = "data:image/jpeg;base64,";
+  const region = { x: 300, y: 200, w: 150, h: 100 };
+  const run = scripted(
+    "studio",
+    [
+      act({ action: "zoom", ...region, effect: "none" }),
+      act(click(1000)),
+      act({ ...click(400), y: 250 }),
+      say("Found"),
+    ],
+    {
+      frame: async () => image + "YWJj",
+      zoom: async () => ({
+        frame: image + "YWJk",
+        image: image + "YWJl",
+        region,
+      }),
+    },
+  );
+  await run.client.ask("Click the icon");
+  assert.deepEqual([run.errors, run.done], [[], ["Found"]]);
+  assert.deepEqual(run.actions, [{ ...click(360), y: 225 }]);
+});
