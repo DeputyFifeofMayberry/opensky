@@ -451,6 +451,58 @@ test("Gemini rejects an unknown effect before the first action", async (t) => {
   assert.deepEqual([actions, errors], [[], []]);
   assert.match(results(ws)[0].response.output, /every step an effect/);
 });
+test("a plan that can't run is answered, stops its whole group and leaves Gemini Live open", async (t) => {
+  for (const provider of ["gemini", "routerlive"])
+    for (const [step, why] of [
+      [{ action: "unknown", effect: "none" }, /Unsupported action\. Use only/],
+      [{ action: "click", effect: "unknown" }, /Give every step an effect/],
+      [
+        { action: "open", text: "Blender", effect: "none" },
+        /Unsupported app\. Use open only for listed/,
+      ],
+      [
+        { action: "click", x: 1920, y: 5, effect: "none" },
+        /Invalid position\. Give x and y from 0 to 1000/,
+      ],
+      [
+        { action: "double_click", text: "Blender", effect: "none" },
+        /Invalid position\. Give x and y from 0 to 1000/,
+      ],
+    ]) {
+      const { bot, actions, answers, errors } = setup(t, provider);
+      const ws = await start(bot);
+      await bot.ask("test");
+      const before = ws.sent.length;
+      const wrong = (name) =>
+        bot.receive({
+          calls: [
+            { ...call, id: name + "-1" },
+            { ...call, id: name + "-2", args: { steps: [step] } },
+          ],
+        });
+      await wrong("first");
+      // Google closes the turn with the rejected call before it answers.
+      if (bot.direct) await bot.receive({ done: true });
+      const sent = JSON.stringify(ws.sent.slice(before));
+      assert.match(sent, /Nothing ran\./);
+      assert.match(sent, why);
+      assert.doesNotMatch(sent, /Blender|1920|Executed/);
+      assert.deepEqual([actions, answers, errors], [[], [], []]);
+      assert.equal(ws.readyState, 1);
+      // Two in a row end it, as before.
+      await assert.rejects(wrong("second"));
+      assert.deepEqual(actions, []);
+    }
+});
+test("silence after a plan that didn't run is never called done", async (t) => {
+  const { bot, answers, errors } = setup(t, "routerlive");
+  await start(bot);
+  await bot.ask("Open Blender");
+  const steps = [{ action: "open", text: "Blender", effect: "none" }];
+  await bot.receive({ calls: [{ ...call, args: { steps } }] });
+  await bot.receive({ done: true });
+  assert.deepEqual([answers, errors], [["Paused. Ask to continue."], []]);
+});
 test("Windows typing pauses spare the live deadline only during input", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const text = "x".repeat(5000);
@@ -2053,56 +2105,6 @@ test("Stop or new speech after a correction was sent discards its answer", async
       await ai.calls(plan("late", [click(7)]));
       assert.deepEqual([actions, errors], [[], []]);
     }
-});
-
-test("a plan that can't run is answered, stops its whole group and leaves Gemini Live open", async (t) => {
-  for (const provider of ["gemini", "routerlive"])
-    for (const [step, why] of [
-      [{ action: "unknown", effect: "none" }, /Unsupported action\. Use only/],
-      [{ action: "click", effect: "unknown" }, /Give every step an effect/],
-      [
-        { action: "open", text: "Blender", effect: "none" },
-        /Unsupported app\. Use open only for listed/,
-      ],
-      [
-        { action: "click", x: 1920, y: 5, effect: "none" },
-        /Invalid position\. Give x and y from 0 to 1000/,
-      ],
-    ]) {
-      const { bot, actions, answers, errors } = setup(t, provider);
-      const ws = await start(bot);
-      await bot.ask("test");
-      const before = ws.sent.length;
-      const wrong = (name) =>
-        bot.receive({
-          calls: [
-            { ...call, id: name + "-1" },
-            { ...call, id: name + "-2", args: { steps: [step] } },
-          ],
-        });
-      await wrong("first");
-      // Google closes the turn with the rejected call before it answers.
-      if (bot.direct) await bot.receive({ done: true });
-      const sent = JSON.stringify(ws.sent.slice(before));
-      assert.match(sent, /Nothing ran\./);
-      assert.match(sent, why);
-      assert.doesNotMatch(sent, /Blender|1920|Executed/);
-      assert.deepEqual([actions, answers, errors], [[], [], []]);
-      assert.equal(ws.readyState, 1);
-      // Two in a row end it, as before.
-      await assert.rejects(wrong("second"));
-      assert.deepEqual(actions, []);
-    }
-});
-
-test("silence after a plan that didn't run is never called done", async (t) => {
-  const { bot, answers, errors } = setup(t, "routerlive");
-  await start(bot);
-  await bot.ask("Open Blender");
-  const steps = [{ action: "open", text: "Blender", effect: "none" }];
-  await bot.receive({ calls: [{ ...call, args: { steps } }] });
-  await bot.receive({ done: true });
-  assert.deepEqual([answers, errors], [["Paused. Ask to continue."], []]);
 });
 
 test("every plan that Gemini can use earns another chance, and nothing goes out twice", async (t) => {
