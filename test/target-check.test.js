@@ -229,6 +229,23 @@ test("a click counts when only the rest of its window shows what it did", async 
     if (quiet) await again;
     else await assert.rejects(again, /no visible effect/);
   }
+  // So it does if the app took the press, without the mouse being there.
+  for (const quiet of [true, false, null]) {
+    const desk = desktop();
+    desk.clicks = desk.strokes = null;
+    let asked;
+    desk.quiet = (since) => ((asked = since), quiet);
+    await desk.look();
+    await desk.guard.before(arrow, fine);
+    const hand = { ...desk.guard.hands(), own: {} };
+    desk.draw("list", 90);
+    await desk.guard.after(arrow, false, { settle: true, handed: true, hand });
+    assert.equal(asked, hand.at);
+    await desk.look();
+    const again = desk.guard.before(arrow, fine);
+    if (quiet) await again;
+    else await assert.rejects(again, /no visible effect/);
+  }
   // Nobody knows whether this one reached anything.
   const lost = await go({ how: {} });
   assert.match(lost.said, /No visible change near the click/);

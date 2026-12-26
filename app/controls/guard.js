@@ -1573,6 +1573,12 @@ class Guard {
         disturbed = true;
       }
     }
+    // The app took a press without the mouse. Where nobody counts, the time
+    // since the last input can still tell that nobody did anything meanwhile.
+    if (!alone && handed && sent && !more && step.effect === "none") {
+      alone = (await this.untouched(done)) === true;
+      signal.throwIfAborted();
+    }
     // The next keys go where this click was, or where the last one was if this
     // only typed there. A shortcut, a scroll or another window can change that.
     const clicks = ["click", "double_click"].includes(step.action);
