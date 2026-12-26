@@ -45,9 +45,8 @@ function windows() {
   const image = kernel.func(
     "int QueryFullProcessImageNameW(void *, uint32_t, void *, _Inout_ uint32_t *)",
   );
-  return () => {
+  const appOf = (window) => {
     const pid = [0];
-    const window = active();
     if (!window || !owner(window, pid) || !pid[0]) return null;
     const process = open(0x1000, 0, pid[0]);
     if (!process) return null;
@@ -64,6 +63,17 @@ function windows() {
       close(process);
     }
   };
+  return { appOf, front: () => appOf(active()) };
+}
+let desktop;
+// The app of any window, also one behind others. Windows only. Null means
+// unknown, and then the caller asks first.
+function appOf(window) {
+  try {
+    return (desktop ??= windows()).appOf(window);
+  } catch {
+    return null;
+  }
 }
 // Which Mac window gets the keys. People can now move and click while Opensky
 // works, so typing has to stop when another window takes over. The answer only
@@ -132,7 +142,7 @@ function frontApp(platform = process.platform) {
       platform === "darwin"
         ? mac()
         : platform === "win32"
-          ? windows()
+          ? (desktop ??= windows()).front
           : () => null;
     return read();
   } catch {
@@ -245,6 +255,7 @@ module.exports = {
   keepFront,
   LastApp,
   frontApp,
+  appOf,
   frontWindow,
   settledWindow,
 };

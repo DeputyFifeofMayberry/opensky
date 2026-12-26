@@ -203,8 +203,18 @@ function key(step, app, platform) {
 // nothing about what a click does.
 const command = (item) => (item?.role === "listitem" ? null : item);
 
+// A drag between places can move a file or a message, whatever the AI says.
+// `ends` has the apps at its start and end, and whether that's one window.
+function between({ from, to, same } = {}) {
+  if (!from || !to) return "unknown";
+  return !same || files.test(from.id) || files.test(to.id) ? "move" : null;
+}
+
 // Returns why this step could cost something, or null if it couldn't.
-function cost(step, { item: target, app, platform = process.platform } = {}) {
+function cost(
+  step,
+  { item: target, app, ends, platform = process.platform } = {},
+) {
   const found = [];
   const item = command(target);
   const { action } = step;
@@ -215,6 +225,10 @@ function cost(step, { item: target, app, platform = process.platform } = {}) {
     if (kind) found.push(kind);
     // Nothing on this computer or in the request says what this click does.
     else if (!item && step.effect !== "none") found.push("unknown");
+  }
+  if (action === "drag") {
+    found.push(named(item?.name), between(ends));
+    if (step.effect !== "none") found.push("unknown");
   }
   if (action === "press") found.push(key(step, app, platform));
   if (action === "type" && /[\r\n]/.test(step.text))

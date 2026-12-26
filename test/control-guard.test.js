@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { validate } = require("../app/commands");
 const { Guard, needsReview } = require("../app/controls/guard");
+const { unsupported } = require("../app/window-only");
 const { controlMap, hints, hit, cleanName } = require("../app/controls/map");
 const { Access } = require("../app/controls/platform");
 const {
@@ -1188,4 +1189,164 @@ test("open aliases resolve to listed programs and still run without review", () 
     const [step] = validate([{ action: "open", text }]);
     assert.equal(needsReview(step), false, text);
   }
+});
+
+const drag = { action: "drag", x: 200, y: 200, toX: 800, toY: 800 };
+drag.effect = "none";
+// A picture is written as what's at the start and at the end of the drag.
+function dragging(options = {}) {
+  const made = setup({ snapshot: () => view(), ...options });
+  const { guard } = made;
+  const read = guard.read;
+  guard.read = async () => {
+    const frame = await read();
+    return frame === "before" ? "a|b" : frame;
+  };
+  guard.patchMatches = (old, now, step) => {
+    if (!step.action.includes("click")) return old === now;
+    const at = step.x === drag.x ? 0 : 1;
+    assert.equal(step.x, at ? drag.toX : drag.x);
+    assert.equal(step.y, at ? drag.toY : drag.y);
+    return old.split("|")[at] === now.split("|")[at];
+  };
+  guard.windows = { from: "one", to: "two" };
+  guard.rootAt = ({ x }) => (x < 600 ? guard.windows.from : guard.windows.to);
+  return made;
+}
+
+test("both ends of a drag must look the same before and after the question", async () => {
+  for (const now of ["x|b", "a|x"]) {
+    // Before the question, it isn't even asked.
+    const early = dragging({ screen: Array(9).fill(now) });
+    await early.guard.observe("a|b");
+    await assert.rejects(early.guard.before(drag, noop), /target changed/);
+    assert.deepEqual(early.events, [], now);
+
+    let frame = "a|b";
+    const during = dragging({ allow: () => ((frame = now), true) });
+    during.guard.read = async () => frame;
+    await during.guard.observe("a|b");
+    await assert.rejects(during.guard.before(drag, noop), /target changed/);
+    assert.deepEqual(during.events, ["ask"], now);
+
+    const last = dragging();
+    await last.guard.observe("a|b");
+    const before = await last.guard.before(drag, noop);
+    await last.guard.recheck(before, drag);
+    last.guard.read = async () => now;
+    await assert.rejects(last.guard.recheck(before, drag), /target changed/);
+  }
+});
+
+test("another window at either end stops a drag, even if it looks the same", async () => {
+  for (const end of ["from", "to"]) {
+    const swap = (guard) => {
+      guard.windows[end] = "three";
+      return true;
+    };
+    const during = dragging({ allow: () => swap(during.guard) });
+    await during.guard.observe("a|b");
+    await assert.rejects(during.guard.before(drag, noop), /target changed/);
+
+    const last = dragging();
+    await last.guard.observe("a|b");
+    const before = await last.guard.before(drag, noop);
+    swap(last.guard);
+    await assert.rejects(last.guard.recheck(before, drag), /target changed/);
+  }
+});
+
+test("a drag from the middle of a button never presses it", async () => {
+  const from = { ...drag, x: 500, y: 500 };
+  const { guard, events } = setup();
+  await guard.observe("before");
+  const before = await guard.before(from, noop);
+  assert.equal(before.pressed, undefined);
+  await guard.recheck(before, from);
+  assert.deepEqual(events, ["ask", "matches"]);
+  // Nor while the person types in another window.
+  await assert.rejects(
+    guard.before(from, noop, { background: true }),
+    /target changed/,
+  );
+  assert(!events.includes("press"));
+});
+
+test("a drag that changed neither end is unsure and can’t be repeated", async () => {
+  for (const after of ["a|b", "a|b|clock"]) {
+    const { guard, events } = dragging();
+    await guard.observe("a|b");
+    await guard.before(drag, noop);
+    guard.read = async () => after;
+    const said = await guard.after(drag, true, { arrived: true, settle: true });
+    assert.match(said, /No visible change at either end of the drag/);
+    assert.match(
+      said,
+      /Do not repeat the drag.*Remaining actions were skipped/,
+    );
+    assert(guard.unverified);
+    assert(guard.doubtful);
+    await guard.observe(after);
+    await assert.rejects(
+      guard.before({ ...drag, x: 203, toY: 797 }, noop),
+      /no visible effect/,
+    );
+    assert.deepEqual(events, ["ask"]);
+  }
+});
+
+test("a drag that changed one end worked, and another drag may follow", async () => {
+  for (const after of ["x|b", "a|x"]) {
+    const { guard } = dragging();
+    await guard.observe("a|b");
+    await guard.before(drag, noop);
+    guard.read = async () => after;
+    assert.match(await guard.after(drag, false), /screen changed/);
+    assert(!guard.unverified && !guard.doubtful);
+    await guard.observe(after);
+    await guard.before(drag, noop);
+  }
+});
+
+test("text doesn’t follow a drag that wasn’t sent", async () => {
+  const { guard } = dragging({ reviewMode: () => "never" });
+  guard.access.focus = async () => null;
+  guard.untouched = async () => true;
+  await guard.observe("a|b");
+  guard.read = async () => "x|b";
+  const error = await guard.before(drag, noop).catch((e) => e);
+  assert.match(await guard.lookAgain(error), /not sent/);
+  guard.saw("x|b");
+  await guard.observe("x|b");
+  await assert.rejects(
+    guard.before({ action: "type", text: "hi" }, noop),
+    /target changed/,
+  );
+});
+
+test("One window only refuses a drag before looking for a window", async () => {
+  const { guard, events } = dragging();
+  await guard.observe("a|b");
+  guard.scope = { active: true, verify: noop, snapshot: async () => true };
+  await assert.rejects(guard.before(drag, noop), { message: unsupported });
+  assert.deepEqual(events, []);
+});
+
+test("text that was held back doesn’t let a failed drag come again", async () => {
+  const { guard } = dragging({ reviewMode: () => "never" });
+  guard.access.focus = async () => null;
+  guard.untouched = async () => true;
+  await guard.observe("a|b");
+  await guard.before(drag, noop);
+  guard.read = async () => "a|b";
+  await guard.after(drag, false);
+  guard.saw("a|b");
+  await guard.observe("a|b");
+  guard.read = async () => "a|b|note";
+  const type = { action: "type", text: "hi" };
+  const error = await guard.before(type, noop).catch((e) => e);
+  assert.match(await guard.lookAgain(error), /not sent/);
+  guard.saw("a|b|note");
+  await guard.observe("a|b|note");
+  await assert.rejects(guard.before(drag, noop), /no visible effect/);
 });

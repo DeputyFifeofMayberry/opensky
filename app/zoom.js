@@ -96,8 +96,10 @@ function translate(step, crop, bounds) {
   if (step.action === "wait") return step;
   const { x, y, w, h } = crop;
   const mark = ["box", "line"].includes(step.action);
+  const drag = step.action === "drag";
   if (
     !mark &&
+    !drag &&
     !["move", "click", "double_click", "right_click", "label"].includes(
       step.action,
     )
@@ -109,12 +111,18 @@ function translate(step, crop, bounds) {
     x: x + (step.x * w) / 1000,
     y: y + (step.y * h) / 1000,
   };
+  if (drag) {
+    point.toX = x + (step.toX * w) / 1000;
+    point.toY = y + (step.toY * h) / 1000;
+  }
+  const within = (px, py) =>
+    inside(px, x, w, bounds?.width) && inside(py, y, h, bounds?.height);
   if (mark) {
     point.w = Math.min((step.w * w) / 1000, 1000 - point.x);
     point.h = Math.min((step.h * h) / 1000, 1000 - point.y);
   } else if (
-    !inside(point.x, x, w, bounds?.width) ||
-    !inside(point.y, y, h, bounds?.height)
+    !within(point.x, point.y) ||
+    (drag && !within(point.toX, point.toY))
   ) {
     throw outsideCloseup();
   }
@@ -219,7 +227,10 @@ class View {
     if (!this.region) return { steps: checked };
     if (checked.length !== 1) throw oneInCloseup();
     return {
-      steps: validate([translate(checked[0], this.region, this.#bounds)]),
+      steps: validate(
+        [translate(checked[0], this.region, this.#bounds)],
+        this.#client,
+      ),
     };
   }
 

@@ -79,7 +79,7 @@ const movesOn = ([step, key, ...more]) =>
   !more.length;
 const unsure =
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.";
-const leavesTraces = ({ action }) => /click|^type$/.test(action);
+const leavesTraces = ({ action }) => /click|^(?:type|drag)$/.test(action);
 // What the history says about a request that never got its answer.
 const interrupted =
   "The user interrupted this before it was finished. Some of it may be done. Continue it only if the next request is about it.";

@@ -144,6 +144,7 @@ const { bindScreen, jpeg, compositorDetail } = require("./controls/detail");
 const { Answer } = require("./controls/answer");
 const {
   frontApp,
+  appOf,
   frontWindow,
   keepFront,
   LastApp,
@@ -615,6 +616,8 @@ const guard = new Guard({
   showLabel: mark,
   read: () => media("frame"),
   front: frontApp,
+  rootAt: (point) => driver.rootAt?.(point) ?? null,
+  appOf,
   approve: async (proposal) => {
     let pressed = 0,
       clicked = false,

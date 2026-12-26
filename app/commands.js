@@ -402,6 +402,7 @@ class InvalidCloseup extends InvalidPlan {
 const oneAtATime =
   "Not sent. Send one call at a time and inspect the new screen before the next one.";
 
+const near = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) <= 25;
 // The same actions in nearly the same places.
 const repeats = (before, now) =>
   before.length === now.length &&
@@ -412,8 +413,7 @@ const repeats = (before, now) =>
       step.ref === old.ref &&
       step.text === old.text &&
       step.dy === old.dy &&
-      Math.abs((step.x ?? 0) - (old.x ?? 0)) <= 25 &&
-      Math.abs((step.y ?? 0) - (old.y ?? 0)) <= 25
+      ["x", "y", "toX", "toY"].every((k) => near(step[k], old[k]))
     );
   });
 
@@ -443,20 +443,29 @@ function referenceStep(steps) {
   return step;
 }
 function modelSteps(steps, client, binding) {
-  if (!referenceStep(steps)) return validateModel(steps);
+  if (!referenceStep(steps)) return validateModel(steps, client);
   if (!supportsReferences(client) || typeof binding !== "function")
     throw Error("Unsupported action");
   return steps;
 }
+const dragInstructions =
+  " For drag, give the start as x and y and the end as toX and toY. It holds the main mouse button in a straight line between them. Use effect move if it moves a file, message, event or card, and none if it only draws, selects, or changes a slider or a window.";
+const canDrag = (client) => client?.drag === true;
 function modelTool(client, zoomInstructions = "") {
   const refs = supportsReferences(client);
-  if (!refs && !zoomInstructions) return tool;
+  const drag = canDrag(client);
+  if (!refs && !zoomInstructions && !drag) return tool;
   const { steps } = tool.parameters.properties;
   const { action } = steps.items.properties;
   const properties = {
     ...steps.items.properties,
     action: { ...action, enum: [...action.enum] },
   };
+  if (drag) {
+    properties.action.enum.push("drag");
+    properties.toX = { ...number, description: "Only for drag. The end x." };
+    properties.toY = { ...number, description: "Only for drag. The end y." };
+  }
   if (zoomInstructions) properties.action.enum.push("zoom");
   if (refs) {
     properties.action.enum.push("click_control");
@@ -468,7 +477,8 @@ function modelTool(client, zoomInstructions = "") {
   }
   return {
     ...tool,
-    description: tool.description + zoomInstructions,
+    description:
+      tool.description + (drag ? dragInstructions : "") + zoomInstructions,
     parameters: {
       ...tool.parameters,
       properties: {
@@ -477,17 +487,30 @@ function modelTool(client, zoomInstructions = "") {
     },
   };
 }
-function validate(steps) {
+// Without a client that offers it, such as for a workflow, a drag is refused.
+function validate(steps, client) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw new InvalidStepCount(`Expected 1–${maxSteps} actions`);
   for (const s of steps) {
     if (usesReference(s)) throw Error("Unsupported action");
-    if (!s || !actions.includes(s.action))
+    const drag = s?.action === "drag" && canDrag(client);
+    if (!s || !(drag || actions.includes(s.action)))
       throw new InvalidPlan(
         "Unsupported action",
         "Use only the actions that the tool lists.",
       );
     const { action: a, x, y, w, h } = s;
+    if (
+      drag &&
+      (![x, y, s.toX, s.toY].every(
+        (n) => Number.isFinite(n) && n >= 0 && n <= 1000,
+      ) ||
+        (x === s.toX && y === s.toY))
+    )
+      throw new InvalidPlan(
+        "Invalid position",
+        "For drag, give the start as x and y and the end as toX and toY, all from 0 to 1000. The two points must differ.",
+      );
     if (
       ["open", "type", "press", "label"].includes(a) &&
       (typeof s.text !== "string" || !s.text || s.text.length > 5000)
@@ -546,14 +569,15 @@ function validate(steps) {
 }
 const mutates = (s) =>
   s.action.includes("click") ||
-  ["type", "press", "scroll", "open"].includes(s.action);
+  ["type", "press", "scroll", "open", "drag"].includes(s.action);
 // The result of a click, scroll or app change cannot be the picture used to
 // choose a subsequent point. So a plan runs up to that click, and the AI looks
 // again before it decides about the rest.
 function nextLook(steps) {
   let changes = false;
   const end = steps.findIndex((step) => {
-    if (changes && step.action.includes("click")) return true;
+    if (changes && (step.action.includes("click") || step.action === "drag"))
+      return true;
     changes ||= mutates(step);
     return false;
   });
@@ -561,8 +585,8 @@ function nextLook(steps) {
 }
 // Only model tool calls must declare an effect. Opensky's own commands
 // are checked locally without a model supplying their consequences.
-function validateModel(steps) {
-  validate(steps);
+function validateModel(steps, client) {
+  validate(steps, client);
   if (steps.some((step) => !effects.includes(step.effect)))
     throw new InvalidEffect("The model sent an invalid response.");
   // A click without a place lands wherever the person's mouse is. If it names

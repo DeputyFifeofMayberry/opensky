@@ -576,3 +576,32 @@ test("a corrected plan keeps the close-up and the screen it came from", async ()
   assert.match(corrected.at(-1).text, /Nothing ran.*one step/s);
   assert.deepEqual([log.errors, log.done], [[], ["Finished"]]);
 });
+
+test("both ends of a drag are mapped from a close-up and stay inside it", async () => {
+  const { callbacks } = setup();
+  const bounds = { width: 1280, height: 720 };
+  const drag = { action: "drag", x: 500, y: 200, toX: 250, toY: 800 };
+  drag.effect = "none";
+  const open = async (client) => {
+    const view = new View({
+      ...callbacks,
+      zoom: async () => ({ image: closeup, frame: updated, region, bounds }),
+      ...client,
+    });
+    await view.read(() => true);
+    await view.read(() => true, view.resolve([zoom]).box);
+    return view;
+  };
+  const view = await open({ drag: true });
+  assert.deepEqual(view.resolve([drag]).steps, [
+    { ...drag, x: 700, y: 280, toX: 650, toY: 370 },
+  ]);
+  for (const outside of [{ x: 999 }, { y: 999 }, { toX: 999 }, { toY: 999 }])
+    assert.throws(
+      () => view.resolve([{ ...drag, ...outside }]),
+      /Invalid position/,
+      JSON.stringify(outside),
+    );
+  const other = await open({});
+  assert.throws(() => other.resolve([drag]), /Unsupported action/);
+});

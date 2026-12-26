@@ -16,11 +16,14 @@ const {
 } = require("../commands");
 const { unsupported } = require("../window-only");
 const { cost, needsHand } = require("./cost");
+const { gridPoint } = require("../pointer");
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
 const uncertainClick =
   "No visible change near the click. Inspect the new image for effects elsewhere. Do not repeat the click or assume it worked.";
+const uncertainDrag =
+  "No visible change at either end of the drag. Inspect the new image for effects elsewhere. Do not repeat the drag or assume it worked.";
 const nearby =
   "The window changed, but not near the click. Check in the new image whether the click did that before you decide what comes next.";
 const elsewhere =
@@ -54,17 +57,18 @@ function needsReview(step) {
   // A control's name comes from the active app and cannot establish intent.
   if (step.action.includes("click")) return true;
   if (step.action === "press") return !safeKey.test(step.text);
-  return ["record", "copy_region", "type"].includes(step.action);
+  return ["record", "copy_region", "type", "drag"].includes(step.action);
 }
 function upToNextLook(steps) {
   const end = nextLook(steps);
   if (end === steps.length) return { steps };
   return {
     steps: steps.slice(0, end),
-    note: `Step ${end + 1} and later were not sent. A click needs a picture from after the last change. Inspect the new image and decide about the rest again.`,
+    note: `Step ${end + 1} and later were not sent. A ${steps[end].action === "drag" ? "drag" : "click"} needs a picture from after the last change. Inspect the new image and decide about the rest again.`,
   };
 }
-function signature({ action, x, y, dy, text }, item) {
+function signature({ action, x, y, toX, toY, dy, text }, item) {
+  if (action === "drag") return { action, x, y, toX, toY };
   if (action.includes("click")) {
     if (!item) {
       return Number.isFinite(x) && Number.isFinite(y)
@@ -82,10 +86,14 @@ function repeats(attempt, retry) {
   return (
     attempt.action === retry.action &&
     Math.abs(attempt.x - retry.x) < 5 &&
-    Math.abs(attempt.y - retry.y) < 5
+    Math.abs(attempt.y - retry.y) < 5 &&
+    (attempt.action !== "drag" || repeats(asEnd(attempt), asEnd(retry)))
   );
 }
 const asClick = ({ x, y }) => ({ action: "click", x, y });
+// Presses the mouse at a place, so what's there has to be right.
+const aims = ({ action }) => action.includes("click") || action === "drag";
+const asEnd = ({ toX, toY }) => asClick({ x: toX, y: toY });
 const stale = () => {
   throw Error("Paused · The target changed. Ask again.");
 };
@@ -198,6 +206,9 @@ class Guard {
     delay = wait,
     reviewMode = () => "all",
     front = () => null,
+    // The top-level window at a point, and the app of a window. For drags.
+    rootAt = () => null,
+    appOf = () => null,
     clicks = () => null,
     strokes = () => null,
     inFront = () => null,
@@ -227,6 +238,8 @@ class Guard {
       delay,
       reviewMode,
       front,
+      rootAt,
+      appOf,
       clicks,
       strokes,
       inFront,
@@ -241,6 +254,24 @@ class Guard {
       lag,
     });
     this.reset();
+  }
+  // The windows where a drag starts and ends. Null if that isn't clear.
+  windowsOf(step) {
+    const bounds = this.bounds();
+    return [step, asEnd(step)].map((point) =>
+      bounds ? this.rootAt(gridPoint(bounds, point)) : null,
+    );
+  }
+  // Whether the place of a step looks the same. For a drag, that's both ends.
+  looksSame(old, now, step, area) {
+    const places =
+      step.action === "drag" ? [asClick(step), asEnd(step)] : [step];
+    return places.every((place) => this.patchMatches(old, now, place, area));
+  }
+  // Two windows can look the same, so a drag also needs the same ones.
+  sameWindows(windows, step) {
+    const now = this.windowsOf(step);
+    if (windows.some((window, i) => window !== now[i])) stale();
   }
   asks(step, item, kind) {
     // A numbered selection is chosen locally from a badge, so it always gets
@@ -729,7 +760,7 @@ class Guard {
     if (this.unplaced && keys(step) && needsReview(step)) redrawn(step);
     const click = step.action.includes("click");
     let item =
-      click && step.x != null && observation
+      aims(step) && step.x != null && observation
         ? hit(await (observation.map ??= this.map()), step.x, step.y)
         : null;
     signal.throwIfAborted();
@@ -740,7 +771,7 @@ class Guard {
     )
       stale();
     if (
-      click &&
+      aims(step) &&
       this.scope?.active &&
       (!centerButton(step, item) || background)
     )
@@ -812,11 +843,23 @@ class Guard {
     // A saved sequence can outlive the connection for which someone
     // reduced model prompts. Always review its sensitive steps.
     const app = review && !background ? this.front() : null;
-    const kind = review ? cost(step, { item, app }) : null;
+    const windows = step.action === "drag" ? this.windowsOf(step) : null;
+    const ends = windows && {
+      from: this.appOf(windows[0]),
+      to: this.appOf(windows[1]),
+      same: windows[0] === windows[1],
+    };
+    const kind = review ? cost(step, { item, app, ends }) : null;
     // Clicking Allow, or pressing its shortcut, is the person's doing too, but
     // it changes nothing else. A long text takes a few presses.
     let allowed;
     if (review && (requireReview || this.asks(step, item, kind))) {
+      // Never ask about a drag whose picture is already out of date.
+      if (windows) {
+        const now = await this.read();
+        signal.throwIfAborted();
+        if (!this.looksSame(frame, now, step)) redrawn(step);
+      }
       const typed = this.typed;
       const words = await this.written(app, item);
       signal.throwIfAborted();
@@ -829,6 +872,7 @@ class Guard {
         app,
         words,
         hand: needsHand(step, kind),
+        ...(ends && { ends }),
       };
       const answer = await this.approve(proposal);
       if (!answer) throw Error("Action cancelled");
@@ -844,7 +888,7 @@ class Guard {
       if (words && !(await this.inWindow(await typed.window, item))) stale();
       signal.throwIfAborted();
     }
-    const before = { frame, target: item?.target };
+    const before = { frame, target: item?.target, windows };
     before.place = {
       check,
       box: item && { x: item.left, y: item.top, w: item.w, h: item.h },
@@ -908,7 +952,7 @@ class Guard {
         this.aimed = at;
       }
       const same =
-        this.patchMatches(frame, now, step, area) ||
+        this.looksSame(frame, now, step, area) ||
         (await this.lively(before, step, now, area));
       if (same) break;
       if (same === null) looks = 1;
@@ -925,6 +969,7 @@ class Guard {
       signal.throwIfAborted();
       await check();
     }
+    if (windows) this.sameWindows(windows, step);
     if (recheck) {
       await recheck();
       signal.throwIfAborted();
@@ -1061,6 +1106,8 @@ class Guard {
   async watchPlace(before, step, area) {
     const { place } = before;
     if (!this.movement || !place || place.movement !== undefined) return false;
+    // A drag has two places, and both have to stand still.
+    if (step.action === "drag") return false;
     place.movement = null;
     const { signal } = this;
     let compare;
@@ -1165,7 +1212,7 @@ class Guard {
       frame = await this.read();
       signal.throwIfAborted();
       if (!(await stayed())) return null;
-      calm = this.patchMatches(last, frame, step, area);
+      calm = this.looksSame(last, frame, step, area);
     }
     // Once more, because they can do something at any time.
     if (!(await stayed())) return null;
@@ -1173,13 +1220,12 @@ class Guard {
     this.looks++;
     if (keys(step)) this.held = kindOf(step);
     this.skipped = this.unfinished = true;
-    this.unplaced ||=
-      pressed || step.action.includes("click") || (keys(step) && !area);
+    this.unplaced ||= pressed || aims(step) || (keys(step) && !area);
     // Then the AI has to click the box again, also if it was selected already and
     // that click showed nothing. A button that the app names is remembered by its
     // name, and stays refused.
     if (keys(step) && this.unplaced) {
-      const unnamed = (attempt) => !!attempt && typeof attempt === "object";
+      const unnamed = (attempt) => !!attempt?.action?.includes("click");
       if (unnamed(this.retry)) this.retry = null;
       this.stalled = this.stalled.filter(({ attempt }) => !unnamed(attempt));
     }
@@ -1268,7 +1314,7 @@ class Guard {
     const now = await this.read();
     signal.throwIfAborted();
     if (
-      !this.patchMatches(frame, now, step, area) &&
+      !this.looksSame(frame, now, step, area) &&
       !(await this.lively(before, step, now))
     ) {
       if (same === "late") stale();
@@ -1299,6 +1345,7 @@ class Guard {
         stale();
     }
     if (before.verify) await before.verify();
+    if (before.windows) this.sameWindows(before.windows, step);
   }
   // A button can light up under the pointer that Opensky itself put there. The
   // spot looked the same right before, so its new look is what a click there
@@ -1357,8 +1404,7 @@ class Guard {
     const { placed } = this;
     this.placed = null;
     // They choose where the next keys go.
-    if (step.action.includes("click") || step.action === "open")
-      this.unplaced = false;
+    if (aims(step) || step.action === "open") this.unplaced = false;
     // Any other input can send the words or open another conversation.
     if (!["type", "scroll"].includes(step.action)) this.typed = null;
     const { signal, observation } = this;
@@ -1380,9 +1426,7 @@ class Guard {
       return frame;
     };
     const local =
-      step.action.includes("click") &&
-      Number.isFinite(step.x) &&
-      Number.isFinite(step.y);
+      aims(step) && Number.isFinite(step.x) && Number.isFinite(step.y);
     const scrolling =
       step.action === "scroll" && this.scrollChanged && hand?.scroll;
     let field = step.action === "type" && this.aimed?.field;
@@ -1405,7 +1449,7 @@ class Guard {
         });
       return (
         frame === earlier ||
-        (local && this.patchMatches(earlier, frame, step)) ||
+        (local && this.looksSame(earlier, frame, step)) ||
         (scrolling && !scrolled) ||
         (field && !this.leftText(earlier, frame, field, step.text))
       );
@@ -1433,8 +1477,7 @@ class Guard {
       ? needsReview(following)
       : step.action !== "scroll";
     // With nothing left to do, the AI looks next.
-    const looking =
-      !more && (step.action === "press" || step.action.includes("click"));
+    const looking = !more && (step.action === "press" || aims(step));
     // A selected tab can sit still above the previous document for several
     // frames. Use the full bounded wait before sharing the new document.
     const switchingTab =
@@ -1522,7 +1565,7 @@ class Guard {
               { action: "wait" },
               narrow ? area : null,
             ) &&
-              (!local || this.patchMatches(last, frame, step))));
+              (!local || this.looksSame(last, frame, step))));
         quiet = calm ? quiet + 1 : 0;
         const done = looking
           ? moved || i > 2
@@ -1561,7 +1604,12 @@ class Guard {
       signal.throwIfAborted();
       unconfirmed = matches !== true;
     }
-    const landed = local && (arrived || (handed && !more)) && expected == null;
+    // A drag that worked shows at one of its ends, so arriving isn't enough.
+    const landed =
+      local &&
+      step.action !== "drag" &&
+      (arrived || (handed && !more)) &&
+      expected == null;
     let sent = same && landed;
     // Linux doesn't count the person's clicks. They may have chosen another chat
     // or window meanwhile, and the text must not follow them there. If they can
@@ -1759,8 +1807,11 @@ class Guard {
       );
     if (sent) return beside ? nearby : uncertainClick;
     return this.unverified
-      ? (local ? uncertainClick : uncertain) +
-          (more ? " Remaining actions were skipped." : "")
+      ? (step.action === "drag"
+          ? uncertainDrag
+          : local
+            ? uncertainClick
+            : uncertain) + (more ? " Remaining actions were skipped." : "")
       : changed;
   }
 }

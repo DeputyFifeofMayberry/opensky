@@ -81,3 +81,4 @@ The AI can't use drag until phase 4, after every safety check exists.
 After each phase, the builder adds one line: date, phase, result, and any deviation that touched an Intent or G line.
 
 - 2026-12-26, phase 1: built, and every requirement passes. `npm run smoke` still fails on this PC, also without the change. No deviation touched an Intent or G line.
+- 2026-12-26, phase 2: built, and every requirement passes. The AI still can't use drag. `npm run smoke` wasn't run. No deviation touched an Intent or G line.

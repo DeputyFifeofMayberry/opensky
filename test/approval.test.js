@@ -696,3 +696,89 @@ test("words typed in two steps are never quoted as the whole message", async () 
       assert.equal(asked[1].words, "Hello");
     }
 });
+
+const explorer = { id: "explorer.exe", name: "explorer" };
+const paint = { id: "mspaint.exe", name: "mspaint" };
+const drag = (effect) => ({
+  action: "drag",
+  x: 200,
+  y: 200,
+  toX: 800,
+  toY: 800,
+  effect,
+});
+// Paint is in front, on the left. What's on the right is behind it.
+function dragSetup({ from = paint, to = from, same = from === to, ...rest }) {
+  const made = setup({ name: "Search", front: () => paint, ...rest });
+  Object.assign(made.guard, {
+    rootAt: ({ x }) => (x < 50 || same ? "left" : "right"),
+    appOf: (window) => (window === "left" ? from : to),
+  });
+  return made;
+}
+
+test("a drag to File Explorer behind another window asks", async () => {
+  const { guard, asked } = dragSetup({ to: explorer });
+  await guard.observe("frame");
+  await guard.before(drag("none"), async () => {});
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].kind, "move");
+  assert.deepEqual(asked[0].ends, { from: paint, to: explorer, same: false });
+});
+
+test("on the default setting, a drag asks when it could move something", async () => {
+  for (const [why, setup, effect, kind] of [
+    ["inside Paint", {}, "none", null],
+    ["from File Explorer", { from: explorer, to: paint }, "none", "move"],
+    ["inside File Explorer", { from: explorer }, "none", "move"],
+    ["to another app", { to: browser }, "none", "move"],
+    ["to another window", { same: false }, "none", "move"],
+    ["from an unknown app", { from: null, to: paint }, "none", "unknown"],
+    ["to an unknown app", { to: null }, "none", "unknown"],
+    ["of a file", {}, "move", "move"],
+    ["that sends", {}, "send", "send"],
+    ["without an effect", {}, undefined, "unknown"],
+  ]) {
+    const { guard, asked } = dragSetup(setup);
+    await guard.observe("frame");
+    await guard.before(drag(effect), async () => {});
+    assert.equal(asked[0]?.kind ?? null, kind, why);
+  }
+  // Nobody can tell which windows these are.
+  const lost = setup({});
+  await lost.guard.observe("frame");
+  await lost.guard.before(drag("none"), async () => {});
+  assert.equal(lost.asked[0].kind, "unknown");
+});
+
+test("a drag from a button that would ask also asks, and no stops it", async () => {
+  for (const [name, count] of [
+    ["Search", 0],
+    ["Send", 1],
+    ["Delete", 1],
+  ]) {
+    const { guard, asked } = dragSetup({ name, allow: false });
+    await guard.observe("frame");
+    const done = guard.before(
+      { ...drag("none"), x: 500, y: 500 },
+      async () => {},
+    );
+    if (count) await assert.rejects(done, /cancelled/);
+    else await done;
+    assert.equal(asked.length, count, name);
+  }
+});
+
+test("the setting for questions counts for a drag, and a workflow always asks", async () => {
+  for (const [mode, requireReview, to, count] of [
+    ["all", false, paint, 1],
+    ["never", false, explorer, 0],
+    ["never", true, paint, 1],
+    ["matters", true, paint, 1],
+  ]) {
+    const { guard, asked } = dragSetup({ mode, to });
+    await guard.observe("frame");
+    await guard.before(drag("none"), async () => {}, { requireReview });
+    assert.equal(asked.length, count, mode + requireReview);
+  }
+});

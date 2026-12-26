@@ -116,12 +116,33 @@ UAT: none (runs in the last phase)
 
 | Step | What differed | What you did | Intent still met? |
 |---|---|---|---|
+| 1 | This PC has Node 26.15. `AGENTS.md` asks for Node 24. | Used Node 26.15 for every check. | Yes |
+| 2 | `cost` gets `ends`, but nothing gave the guard the windows. | Added the guard options `rootAt` and `appOf`, and set both in `app/main.js`. Without them, a drag asks. | Yes |
+| 4 | If `validate` took a drag from anyone, the command line tool and `execute` would take one that they can't run. | `validate(steps, client)` refuses a drag unless `client.drag === true`. Phase 4 has to pass the client in `act` too. | Yes |
+| 4 | `chat-completions.js` calls `repeats` only for steps that leave traces. | Added drag to those. | Yes |
+| 5 | For a click, the picture is compared only after the question. R6 also wants it before. | A drag gets one more look right before the question. | Yes |
+| 5 | Two windows can look the same. | The windows at both ends must also stay the same, after the question and in `recheck`. | Yes |
+| 5 | After text was held back, the guard forgot failed clicks without a name. It would have forgotten a failed drag too. | Only clicks are forgotten now. | Yes |
+| 5 | A place that never stands still, such as a video, has special rules for clicks. | A drag doesn't get them. It stops there. | Yes |
 
 ## Verification
 
 | Item | Result (pass, fail, not checked, waiting for user) | Evidence |
 |---|---|---|
+| R1, G8 (part) | pass | `drag.test.js`: 26 wrong drags refused, each with a good click before it |
+| R2, G11 (part), I1 | pass | `drag.test.js`: without `drag: true`, `modelTool` returns today's tool itself |
+| R3 | pass | `drag.test.js` |
+| R4, G7 (part) | pass | `drag.test.js` |
+| R5, G8 (part) | pass | `zoom.test.js`: both points mapped, each of the 4 outside values refused |
+| R6, G7 (part) | pass | `control-guard.test.js`: a change at either end stops it before the question, after it and in `recheck`. Phase 4 has to call `recheck` right before the press. |
+| R7 | pass | `control-guard.test.js`: a drag from the middle of a button sends no press |
+| R8, G3 (part) | pass | `approval.test.js`: 11 cases. `appOf` also named real windows that weren't in front: explorer.exe and Code.exe. |
+| R9, G3 (part) | pass | `approval.test.js` |
+| R10, G10 (part), I3 | pass | `control-guard.test.js`, also after text was held back |
+| I1 | pass | `node --test`: 1,883 pass, 10 skipped, 0 fail. Baseline: 1,865 pass, 10 skipped, 0 fail. No existing check changed. |
+| Done check: prettier | pass | All matched files use Prettier code style |
+| `npm run smoke` | not checked | Not a done check of this phase. It failed on this PC before phase 1 too. |
 
 ## Progress
 
-- <date>: <done, next>
+- 2026-12-26: Steps 1 to 6 done. Next: phase 3. An "unknown" drag still needs a hand in `needsHand`, and phase 3 R4 allows it by voice.
