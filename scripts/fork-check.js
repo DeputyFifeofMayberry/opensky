@@ -120,6 +120,12 @@ async function checkPackage(exe, version) {
         version,
       "it isn't version " + version,
     );
+    // The bar takes the keyboard a moment after it opens. After a request, that
+    // would count as a takeover.
+    await until(
+      () => run("document.hasFocus()"),
+      "the bar didn't get the keyboard",
+    );
     for (const [name, [answers, expected]] of Object.entries(cases)) {
       replies = [...answers];
       await run(
