@@ -602,6 +602,14 @@ test("both ends of a drag are mapped from a close-up and stay inside it", async 
       /Invalid position/,
       JSON.stringify(outside),
     );
+  // Two points of the close-up can be one pixel of the screen.
+  const pixels = () => ({ x: 0, y: 0, ...bounds });
+  const exact = await open({ drag: true, pixels });
+  assert.throws(
+    () => exact.resolve([{ ...drag, toX: 501, toY: 200 }]),
+    /Invalid position/,
+  );
+  assert.equal(exact.resolve([drag]).steps.length, 1);
   const other = await open({});
   assert.throws(() => other.resolve([drag]), /Unsupported action/);
 });

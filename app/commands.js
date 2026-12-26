@@ -1,6 +1,7 @@
 const { quickCommand, withoutTrailingPunctuation } = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
+const { gridPoint } = require("./pointer");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -451,6 +452,14 @@ function modelSteps(steps, client, binding) {
 const dragInstructions =
   " For drag, give the start as x and y and the end as toX and toY. It holds the main mouse button in a straight line between them. Use effect move if it moves a file, message, event or card, and none if it only draws, selects, or changes a slider or a window.";
 const canDrag = (client) => client?.drag === true;
+// Pressing and letting go on one pixel is a click. `pixels` is the shared screen.
+function staysPut({ x, y, toX, toY }, client) {
+  const bounds = client.pixels?.();
+  if (!bounds) return x === toX && y === toY;
+  const from = gridPoint(bounds, { x, y }),
+    to = gridPoint(bounds, { x: toX, y: toY });
+  return from.x === to.x && from.y === to.y;
+}
 function modelTool(client, zoomInstructions = "") {
   const refs = supportsReferences(client);
   const drag = canDrag(client);
@@ -505,11 +514,11 @@ function validate(steps, client) {
       (![x, y, s.toX, s.toY].every(
         (n) => Number.isFinite(n) && n >= 0 && n <= 1000,
       ) ||
-        (x === s.toX && y === s.toY))
+        staysPut(s, client))
     )
       throw new InvalidPlan(
         "Invalid position",
-        "For drag, give the start as x and y and the end as toX and toY, all from 0 to 1000. The two points must differ.",
+        "For drag, give the start as x and y and the end as toX and toY, all from 0 to 1000. The two points must be on different pixels.",
       );
     if (
       ["open", "type", "press", "label"].includes(a) &&

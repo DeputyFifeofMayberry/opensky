@@ -346,6 +346,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
           config = { ...config, provider, oneWindow };
           return connect().drag;
         },
+        dragPixels: () => connect().pixels(),
         set drag(value) { live.drag = value; },
         set park(value) { visibility.park = value; },
         liveVideo() {
@@ -2850,6 +2851,22 @@ test("Stop during a drag, also by a changed display, takes the item back", async
   };
   await assert.rejects(desk.api.bound([drag]));
   assert.deepEqual(desk.sent, undone);
+});
+
+test("a key during a drag pauses and takes the item back", async (t) => {
+  const desk = dragging(t);
+  desk.onMove = ({ x }, down) => {
+    if (down && x > 300) desk.down.add(17);
+  };
+  await assert.rejects(desk.api.bound([drag]), /You took control/);
+  assert.deepEqual(desk.sent, undone);
+});
+
+test("an AI’s drag is measured in the pixels of the shared screen", async (t) => {
+  const desk = working(t);
+  desk.pixels = { x: 0, y: 0, width: 999, height: 1000 };
+  desk.api.liveVideo();
+  assert.deepEqual({ ...desk.api.dragPixels() }, desk.pixels);
 });
 
 test("a button that stays down after Stop is still explained", async (t) => {

@@ -203,17 +203,26 @@ function key(step, app, platform) {
 // nothing about what a click does.
 const command = (item) => (item?.role === "listitem" ? null : item);
 
+// What Windows calls the Recycle Bin, and apps their own. A window's title and an
+// entry with a count go on after that.
+const bins =
+  /^(?:recycle bin|trash|papelera|corbeille|papierkorb|lixeira|reciclagem|cestino|prullenbak|корзина|kosz|geri dönüşüm kutusu|回收站|資源回收筒|ごみ箱|휴지통|سلة المحذوفات|रीसायकल बिन|रीसाइकिल बिन)(?![\p{L}\p{N}])/iu;
+
 // A drag between places can move a file or a message, whatever the AI says.
 // `ends` has the apps at its start and end, and whether that's one window.
 function between({ from, to, same } = {}) {
   if (!from || !to) return "unknown";
   return !same || files.test(from.id) || files.test(to.id) ? "move" : null;
 }
+// `drop` has the name of what's at the end of a drag and its window's title. A web
+// page chooses its own title, so that counts in File Explorer only.
+const discards = ({ to } = {}, { name, title } = {}) =>
+  bins.test(name ?? "") || (files.test(to?.id) && bins.test(title ?? ""));
 
 // Returns why this step could cost something, or null if it couldn't.
 function cost(
   step,
-  { item: target, app, ends, platform = process.platform } = {},
+  { item: target, app, ends, drop, platform = process.platform } = {},
 ) {
   const found = [];
   const item = command(target);
@@ -228,6 +237,7 @@ function cost(
   }
   if (action === "drag") {
     found.push(named(item?.name), between(ends));
+    if (discards(ends, drop)) found.push("delete");
     if (step.effect !== "none") found.push("unknown");
   }
   if (action === "press") found.push(key(step, app, platform));
@@ -242,9 +252,10 @@ function cost(
 // A video playing on this computer could say “Allow”. Money, deletion and
 // terminal commands need a hand, and so do keys nobody knows. For a click or a
 // drag that nobody can name, the question shows a picture, and the voice is
-// enough.
-function needsHand(step, kind) {
+// enough. The Recycle Bin is on the desktop, where its name often can't be read.
+function needsHand(step, kind, drop) {
   return (
+    !!drop?.desktop ||
     ["pay", "delete", "run"].includes(kind) ||
     (kind === "unknown" &&
       !step.action.includes("click") &&

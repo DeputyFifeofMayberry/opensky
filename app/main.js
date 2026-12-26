@@ -619,6 +619,8 @@ const guard = new Guard({
   front: frontApp,
   rootAt: (point) => driver.rootAt?.(point) ?? null,
   appOf,
+  titleOf: driver.titleOf,
+  desktop: driver.desktop,
   approve: async (proposal) => {
     let pressed = 0,
       clicked = false,
@@ -3362,6 +3364,7 @@ function connect() {
     // Small models get worse with more to choose from.
     drag:
       windows && !windowOnly.active && ![LocalVision, MiniCPM].includes(Client),
+    pixels: () => guard.bounds(),
     observe: (frame, share = true) =>
       guard.observe(frame, share && namesShared()),
     bind: (frame) =>

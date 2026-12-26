@@ -207,6 +207,8 @@ function dragDesk({ during = () => {}, refuse = () => false } = {}) {
     front: "app",
     down: false,
     person: 0,
+    typing: false,
+    strokes: 0,
     log: [],
     path: [],
     refused: 0,
@@ -228,6 +230,8 @@ function dragDesk({ during = () => {}, refuse = () => false } = {}) {
     pressing: () => state.down,
     holding: () => state.down,
     clicks: () => state.person,
+    typing: () => state.typing,
+    strokes: () => state.strokes,
     hold(p, end) {
       assert.equal(state.down, false);
       assert.deepEqual([state.at, end], [{ x: p.x, y: p.y }, drop]);
@@ -374,6 +378,31 @@ test("a click by the person ends the drag without another movement", async () =>
     assert.deepEqual(d.at, place);
     assert.deepEqual([d.down, d.pinned], [false, false]);
   }
+});
+
+test("a key pressed during a drag takes it back to its start", async () => {
+  // Ctrl would copy what the person agreed to move. A quick tap can be over
+  // before the next look.
+  for (const key of [
+    (state) => (state.typing = true),
+    (state) => state.strokes++,
+  ])
+    for (const from of [grab.x, 300, drop.x]) {
+      let pressed = false;
+      const d = dragDesk({
+        during(state) {
+          if (pressed || state.at.x < from) return;
+          pressed = true;
+          key(state);
+        },
+      });
+      await assert.rejects(d.drag(), { message: "Paused · You took control" });
+      assert.deepEqual(d.log, [
+        ["press", 100, 100],
+        ["release", 100, 100],
+      ]);
+      assert.deepEqual([d.at, d.pinned], [{ x: 10, y: 20 }, false]);
+    }
 });
 
 test("a hand on the mouse can't change the path of a drag", async () => {

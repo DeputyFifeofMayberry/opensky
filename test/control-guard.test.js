@@ -1351,6 +1351,43 @@ test("text that was held back doesn’t let a failed drag come again", async () 
   await assert.rejects(guard.before(drag, noop), /no visible effect/);
 });
 
+test("a click that did nothing doesn’t come again as a drag, or the other way around", async () => {
+  const tap = { action: "click", x: 480, y: 500, effect: "none" };
+  const inside = { ...drag, x: 470, y: 500, toX: 530, toY: 500 };
+  const short = { ...drag, x: 480, y: 500, toX: 483, toY: 501 };
+  for (const [controls, first, second] of [
+    // Letting go anywhere on the same button presses it.
+    [[button], tap, inside],
+    [[button], inside, tap],
+    [[button], inside, { ...inside, toX: 510 }],
+    // Without a name, only a very short drag is one.
+    [[], tap, short],
+    [[], short, tap],
+  ]) {
+    const { guard } = setup({
+      reviewMode: () => "never",
+      snapshot: () => view(...controls),
+    });
+    await guard.observe("before");
+    await guard.before(first, noop);
+    await guard.after(first, false);
+    await guard.observe("before");
+    await assert.rejects(guard.before(second, noop), /no visible effect/);
+  }
+  // Clicking into a text and then selecting some of it is something else.
+  for (const controls of [[], [button]]) {
+    const { guard } = setup({
+      reviewMode: () => "never",
+      snapshot: () => view(...controls),
+    });
+    await guard.observe("before");
+    await guard.before(tap, noop);
+    await guard.after(tap, false);
+    await guard.observe("before");
+    await guard.before({ ...short, toX: 700 }, noop);
+  }
+});
+
 test("a failed drag of the same item from another spot on it is still a repeat", async () => {
   const from = { ...drag, x: 480, y: 500 };
   const { guard, events } = setup({ reviewMode: () => "never" });

@@ -752,6 +752,41 @@ test("on the default setting, a drag asks when it could move something", async (
   assert.equal(lost.asked[0].kind, "unknown");
 });
 
+test("a drag to the Recycle Bin counts as deleting, and one to the desktop needs a hand", async () => {
+  const bin = "Recycle Bin";
+  for (const [why, options, kind, hand] of [
+    ["its open window", { title: bin + " - File Explorer" }, "delete", true],
+    ["one of its tabs", { title: "Papierkorb und 1 weitere" }, "delete", true],
+    ["its entry in a list", { target: bin }, "delete", true],
+    ["in Chinese", { target: "回收站" }, "delete", true],
+    ["a full trash folder", { target: "Trash (3)" }, "delete", true],
+    // Nothing says what’s on a desktop behind other windows.
+    ["the desktop", { desktop: true }, "move", true],
+    ["another folder", { title: "Documents - File Explorer" }, "move", false],
+    ["a similar name", { target: "Recycle Binder" }, "move", false],
+  ]) {
+    const { guard, asked } = dragSetup({ from: explorer });
+    Object.assign(guard, {
+      titleOf: () => options.title ?? "",
+      desktop: () => !!options.desktop,
+    });
+    await guard.observe("frame");
+    const box = { left: 750, top: 750, w: 100, h: 100, x: 800, y: 800 };
+    const target = { window: "w", control: { id: "bin" } };
+    guard.observation.map = options.target
+      ? [{ name: options.target, role: "listitem", ...box, target }]
+      : [];
+    await guard.before(drag("none"), async () => {});
+    assert.deepEqual([asked[0].kind, asked[0].hand], [kind, hand], why);
+  }
+  // A web page can call itself anything.
+  const { guard, asked } = dragSetup({ from: browser });
+  guard.titleOf = () => bin;
+  await guard.observe("frame");
+  await guard.before(drag("none"), async () => {});
+  assert.equal(asked.length, 0);
+});
+
 test("a drag from a button that would ask also asks, and no stops it", async () => {
   for (const [name, count] of [
     ["Search", 0],

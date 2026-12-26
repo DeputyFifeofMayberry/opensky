@@ -127,7 +127,7 @@ class Pointer {
       const frame = () => JSON.stringify(driver.frameOf(source));
       const framed = frame();
       let front = driver.active();
-      let clicks;
+      let clicks, strokes;
       const same = (a, b) =>
         a === b || (driver.desktop(a) && driver.desktop(b));
       driver.hold(start, end);
@@ -142,6 +142,9 @@ class Pointer {
           throw Error(tookControl);
         }
         signal.throwIfAborted();
+        // A key can change what a drop does. Ctrl copies instead of moving.
+        if (driver.typing() || driver.strokes() !== strokes)
+          throw Error(tookControl);
         const now = driver.active();
         const right = same(now, front) || same(now, source);
         if (!right && now && !driver.passing(now)) throw Error(targetChanged);
@@ -164,6 +167,7 @@ class Pointer {
       };
       try {
         clicks = driver.clicks();
+        strokes = driver.strokes();
         // Apps need a moment to notice the press, and later the place to drop.
         await rest(dragRest, start);
         uncovered();

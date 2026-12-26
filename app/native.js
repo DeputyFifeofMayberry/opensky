@@ -150,6 +150,7 @@ function windows() {
   const visible = lib.func("int IsWindowVisible(void *)");
   const minimized = lib.func("int IsIconic(void *)");
   const classOf = lib.func("int GetClassNameW(void *, void *, int)");
+  const caption = lib.func("int GetWindowTextW(void *, void *, int)");
   const keyboard = windowsKeyboard(lib.func("int16_t GetAsyncKeyState(int)"));
   const held = countPresses(keyboard);
   const strokes = countStrokes(held);
@@ -460,6 +461,12 @@ function windows() {
     rootAt(p) {
       const window = windowAt(p);
       return window ? ancestor(window, 2 /* GA_ROOT */) : null;
+    },
+    titleOf(window) {
+      const text = Buffer.alloc(512);
+      return window
+        ? text.toString("utf16le", 0, caption(window, text, 256) * 2)
+        : "";
     },
     // Press the main button for a drag that will go to `end`. It carries its
     // own position. Buttons can be swapped meanwhile, so remember which one.

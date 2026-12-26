@@ -129,7 +129,7 @@ An AI has one tool, called `desktop`, and these are the only things it can do wi
 | `open` | Opens an app or one of five folders | Only names on [the list](app/commands.js). Nothing else can be started |
 | `move` | Points the mouse somewhere, for menus that open on hover | Inside the shared screen |
 | `click`, `double_click`, `right_click` | Clicks | Inside the shared screen |
-| `drag` | Holds the main mouse button from one point to another, such as for a slider, a selection, a window edge, a file or a line in a drawing | Only on Windows. Both points must be inside the shared screen, and they must differ. Not with **One window only**, the private AI, Ollama, LM Studio or MiniCPM |
+| `drag` | Holds the main mouse button from one point to another, such as for a slider, a selection, a window edge, a file or a line in a drawing | Only on Windows. Both points must be inside the shared screen, and they must be on different pixels. Not with **One window only**, the private AI, Ollama, LM Studio or MiniCPM |
 | `scroll` | Scrolls up or down | An integer from −3,000 to 3,000. Positive scrolls down. An invalid amount stops the whole batch before the first action. |
 | `press` | Presses keys, such as Command + C | Only keys on a fixed list |
 | `type` | Types text | 5,000 characters |
@@ -654,7 +654,7 @@ On a Mac, the part of Opensky that checks where keys go starts when the bar open
 | **ACT-18** | A step that wasn’t sent because its picture changed can be decided again by the AI, never sent again by Opensky itself. That needs a calm screen or one that never is, a new picture and the same checks, at most twice in a row. For text or a key, a click or another key that works in between doesn’t start the count again. A different window or box, your own click or key before typing, a step you allowed, a named reference, a workflow, **One window only** and Stop still end it, also while Opensky waits for calm. A key you press right after Opensky’s own click into a box doesn’t. The AI looks again and can choose that click once more, which counts as one of the two. This isn’t possible for a button that the app names. If nobody knows which window has the keyboard, or after a click that wasn’t sent, no text goes out before a new click or app launch, and no key such as Enter. Keys that only move around still work. If the AI ends without a word after that, or after Opensky held text back because you clicked something else, Opensky doesn’t call it done. |
 | **ACT-19** | Where nothing ever stands still, the button or box itself must look the same, or what’s right at the pointer if the app names neither. The place has to be watched first, and a change that comes to rest is an ordinary change. Something can pass right over it, such as snow, so Opensky compares it up to four times. If a mistake would cost something, everything around it that stands still must look the same too. A button that moves by itself, such as one that glows, needs the app to confirm the same button in the same place, and only an ordinary single click may follow. A text box that does needs the same box, and no click or key from you. If Opensky can compare only a whole window or screen, nothing changes, and it pauses. On X11, text can still follow Opensky’s own click into the same window. The spot of that click must look the same, and nobody may have touched the mouse or keyboard since. |
 | **ACT-20** | On a Mac, a click in an ordinary window that isn’t in use brings that window forward first and then clicks once. Something that comes up over it, a different window at that place, or Stop prevents the click. A menu, a palette and the Dock are clicked as they are. |
-| **ACT-21** | A drag is sent at most once. Only letting go of the button is tried again. |
+| **ACT-21** | A drag is sent at most once. Only letting go of the button is tried again. A click that did nothing isn’t sent again as a drag on the same button or spot, or the other way around. |
 
 ### Screens
 
@@ -678,7 +678,7 @@ This is how Opensky earns trust. It doesn’t ask about every click, because peo
 | Click and type along the way | No | |
 | Send, post or share | Yes | Yes |
 | Move or rename | Yes | Yes |
-| Drag something on Windows | Yes, if it starts or ends in File Explorer or on the desktop, goes to another window or could cost something | Yes, unless it pays, deletes or runs something |
+| Drag something on Windows | Yes, if it starts or ends in File Explorer or on the desktop, goes to another window or could cost something | Yes, unless it pays, deletes or runs something, or ends on the desktop |
 | Record the screen | Yes | Yes |
 | Install something or accept terms | Yes | Yes |
 | **Pay, order or book** | Yes | No, use a click or the keys |
@@ -706,14 +706,14 @@ This is how Opensky earns trust. It doesn’t ask about every click, because peo
 | **ASK-4** | The question names the button or key and the app, and shows the exact words with hidden characters made visible. Key names such as “Page Up” and “Page Down” keep both words, including after a modifier, and the Windows key is called “Super” on Linux. The question never shows the AI’s own description of its plan. For a drag it names what moves and the apps it moves between, and the picture shows both ends and an arrow. If it can’t read what moves, it says so. If it can’t tell an app, it leaves both apps out. Either way, it points to the picture. |
 | **ASK-5** | Saying “Allow” counts only if it’s the whole sentence and was said after the question appeared. It’s always recognized on your computer, and never sent to an AI. |
 | **ASK-5a** | The question’s voice indicator measures only the current microphone block. Only complete 20 ms blocks count toward the quiet period before a spoken answer. Closing the question discards late answers. |
-| **ASK-6** | Paying, deleting, running a command and a shortcut Opensky doesn’t know need a click or the keys. A video playing on your computer could say “Allow” too. If Opensky can’t read a button or what it will drag, the question shows a picture of it, and you can answer by voice. |
+| **ASK-6** | Paying, deleting, running a command and a shortcut Opensky doesn’t know need a click or the keys. A video playing on your computer could say “Allow” too. If Opensky can’t read a button or what it will drag, the question shows a picture of it, and you can answer by voice. A drag to the Recycle Bin counts as deleting. A drag that ends on the desktop needs a click or the keys too, because Opensky often can’t read whether the Recycle Bin is there. |
 | **ASK-7** | Saying no is easier than saying yes. “No”, “Stop”, “Cancel” and the words on the other button all work, and so does “stop” in another language. |
 | **ASK-8** | The effect the AI declares for a step can add a question. It can’t take away one that Opensky has its own reason for. Changing the order of modifier keys or repeating one can’t skip a question. |
 | **ASK-9** | A click in the first 400 milliseconds is ignored, because it was probably meant for something else. Long text has to be scrolled to the end first. The keys that allow an action turn its pages, so this works without a mouse. Holding them down never allows anything. |
 | **ASK-10** | After “Allow”, Opensky checks the app and the target once more. For typing and keys, the target is the box that gets them. If they changed, it doesn’t act. Something moving elsewhere on the screen doesn’t count. On a Mac, a click on “Allow” brings Opensky forward, so it first gives the keyboard back to the app you were in. |
 | **ASK-11** | Clicking a number always asks, and so do the sensitive steps of a workflow, even with **Never**. |
 | **ASK-12** | If you say no or don’t answer, nothing is done, and you can ask for it again with one button. |
-| **ASK-13** | On the default setting, a drag asks if it starts or ends in File Explorer or on the desktop, goes to another window, starts on a button that would ask, or isn’t declared harmless. |
+| **ASK-13** | On the default setting, a drag asks if it starts or ends in File Explorer or on the desktop, goes to another window, ends on a Recycle Bin or trash folder, starts on a button that would ask, or isn’t declared harmless. |
 
 **It can still miss something.** A page can give a button a harmless name. [What it can miss](SECURITY.md#when-opensky-asks-first)
 
@@ -770,7 +770,7 @@ You never have to fight Opensky for your computer.
 | **STOP-5** | **Carry on** looks at the screen before resuming a request, because part of the work may be done already. If no words came through yet and the microphone is still on, the bar returns to **Listening** with the same microphone. |
 | **STOP-6** | On Windows, a key that doesn’t type anything and is already stuck down when you send a request or start listening doesn’t count as typing. That covers input method keys such as Hangul or Kanji, Caps Lock, F13 to F24, and media and volume keys. Pressing it again counts as keyboard use. Another key that stays down, such as Ctrl, still pauses, because it would change what Opensky types. The pause says so. |
 | **STOP-7** | Opening the bar during work pauses it. A pending local search can’t go on to ask the AI, and a delayed app launch is cancelled. The next spoken request can give the keyboard back unless you typed in the bar. |
-| **STOP-8** | If Stop comes during a drag, Opensky goes back to where the drag began and lets go. It sends nothing else. |
+| **STOP-8** | If Stop comes or you press a key during a drag, Opensky goes back to where the drag began and lets go. It sends nothing else. |
 
 When the AI itself presses Escape, such as to close a search bar, that key goes to the app and never stops Opensky. For about 0.15 seconds, your own <kbd>Esc</kbd> goes there too. **Stop** always works.
 

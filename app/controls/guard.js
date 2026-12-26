@@ -67,7 +67,15 @@ function upToNextLook(steps) {
     note: `Step ${end + 1} and later were not sent. A ${steps[end].action === "drag" ? "drag" : "click"} needs a picture from after the last change. Inspect the new image and decide about the rest again.`,
   };
 }
-function signature({ action, x, y, toX, toY, dy, text }, item) {
+// Letting go on the same button, or right beside the start, is a click to an app.
+function isClick({ x, y, toX, toY }, item) {
+  if (!item) return Math.abs(toX - x) < 5 && Math.abs(toY - y) < 5;
+  return hit([item], toX, toY) === item;
+}
+function signature(step, item) {
+  const { x, y, toX, toY, dy, text } = step;
+  let { action } = step;
+  if (action === "drag" && isClick(step, item)) action = "click";
   if (action === "drag") {
     const { window, control } = item?.target ?? {};
     const id = control && JSON.stringify([window, control.id]);
@@ -216,6 +224,8 @@ class Guard {
     // The top-level window at a point, and the app of a window. For drags.
     rootAt = () => null,
     appOf = () => null,
+    titleOf = () => "",
+    desktop = () => false,
     clicks = () => null,
     strokes = () => null,
     inFront = () => null,
@@ -247,6 +257,8 @@ class Guard {
       front,
       rootAt,
       appOf,
+      titleOf,
+      desktop,
       clicks,
       strokes,
       inFront,
@@ -856,7 +868,13 @@ class Guard {
       to: this.appOf(windows[1]),
       same: windows[0] === windows[1],
     };
-    const kind = review ? cost(step, { item, app, ends }) : null;
+    const drop = windows && {
+      name: hit((await observation?.map) ?? [], step.toX, step.toY)?.name,
+      title: this.titleOf(windows[1]),
+      desktop: this.desktop(windows[1]),
+    };
+    signal.throwIfAborted();
+    const kind = review ? cost(step, { item, app, ends, drop }) : null;
     // Clicking Allow, or pressing its shortcut, is the person's doing too, but
     // it changes nothing else. A long text takes a few presses.
     let allowed;
@@ -878,7 +896,7 @@ class Guard {
         kind,
         app,
         words,
-        hand: needsHand(step, kind),
+        hand: needsHand(step, kind, drop),
         ...(ends && { ends }),
       };
       const answer = await this.approve(proposal);

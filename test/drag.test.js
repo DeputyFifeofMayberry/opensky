@@ -48,6 +48,28 @@ test("a drag needs two different points on the screen, or nothing in the batch r
   );
 });
 
+test("a drag that would end on the pixel where it starts is refused", () => {
+  // It would be a click.
+  const on = (width, height = 1080) => ({
+    ...client,
+    pixels: () => ({ x: -width, y: 0, width, height }),
+  });
+  const short = { ...drag, x: 500, y: 500, toX: 500.2, toY: 500 };
+  for (const wrong of [short, { ...short, toX: 500, toY: 500.2 }])
+    assert.throws(
+      () => modelSteps([click, wrong], on(1920)),
+      (error) => error instanceof InvalidPlan && /pixel/.test(error.hint),
+    );
+  // On a larger screen, the same points are two pixels.
+  modelSteps([short], on(3840));
+  modelSteps([{ ...short, toX: 501 }], on(1920));
+  // A small screen has fewer pixels than the grid has points.
+  assert.throws(
+    () => modelSteps([{ ...drag, x: 2, y: 0, toX: 3, toY: 0 }], on(800, 600)),
+    /Invalid position/,
+  );
+});
+
 test("only a client with drag gets it, and nobody else can send one", () => {
   for (const other of [undefined, {}, { drag: false }, { drag: "true" }]) {
     assert.equal(modelTool(other), tool);
