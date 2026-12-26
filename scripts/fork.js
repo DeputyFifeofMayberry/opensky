@@ -39,7 +39,9 @@ function installed() {
     "Programs/opensky/resources/app.asar",
   );
   if (!existsSync(archive)) return "nothing";
-  const { extractFile } = require("@electron/asar");
+  const { extractFile, uncache } = require("@electron/asar");
+  // It remembers the layout of the archive, which an install replaces.
+  uncache(archive);
   return JSON.parse(extractFile(archive, "package.json")).version;
 }
 
