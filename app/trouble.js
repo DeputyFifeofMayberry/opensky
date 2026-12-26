@@ -28,15 +28,19 @@ const impossible =
 const unseen =
   /^(?:Missing (?:Gemini Live screen frame|screen image)|No screen image from the desktop|Expected a PNG screenshot|(?:Gemini Live|MiniCPM) needs a|Cannot check the current screen)/;
 
-// The service or its program stopped, and neither the internet, the key nor the
-// sign-in has to do with it.
-const silent = /^(?:Gemini Live stopped|Codex disconnected)/;
+// The service or its program stopped, failed or never answered. Neither the
+// internet, the key nor the sign-in has to do with it.
+const silent =
+  /^(?:Gemini Live (?:stopped|timed out|refused|is temporarily)|OpenAI Realtime (?:refused|is temporarily)|Codex (?:disconnected|timed out)|.+ returned 5\d\d\.$)/;
 
 function kind(message, connection) {
   if (unusable.test(message)) return "unusable";
   if (impossible.test(message)) return "impossible";
   if (unseen.test(message)) return "unseen";
   if (silent.test(message)) return "failed";
+  // It took the request. Without a connection, that ends sooner.
+  if (message.startsWith("{provider} timed out") && connection !== "custom")
+    return "failed";
   if (/microphone/i.test(message)) return "microphone";
   if (/Accessibility in Settings/.test(message)) return "access";
   if (/Windows blocked input/.test(message)) return "protected";
@@ -94,7 +98,9 @@ function kind(message, connection) {
 }
 
 function trouble(message, { connection, platform, tr, original = message }) {
-  const service = serviceName(connection);
+  const own = connection === "custom";
+  // The others are names, which stay the same in every language.
+  const service = own ? tr(serviceName(connection)) : serviceName(connection);
   const computer = tr(
     platform === "darwin"
       ? "this Mac"
@@ -142,11 +148,15 @@ function trouble(message, { connection, platform, tr, original = message }) {
       right: { label: "Add it", act: "setup:chatgpt" },
     },
     limit: {
-      title: "You’ve reached your {service} limit",
+      title: own
+        ? "Your server reached its limit"
+        : "You’ve reached your {service} limit",
       text:
         connection === "chatgpt"
           ? "It comes back when your plan resets. Quick commands still work."
-          : "Check your credit with {service}, or try again soon. Quick commands still work.",
+          : own
+            ? "Check your credit there, or try again soon. Quick commands still work."
+            : "Check your credit with {service}, or try again soon. Quick commands still work.",
       left: dismiss("OK"),
       right: another,
     },
