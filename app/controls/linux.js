@@ -28,7 +28,8 @@ INDETERMINATE = 1 << 32
 EDITABLE = 1 << 7
 FOCUSED = 1 << 12
 VISIBLE = (1 << 25) | (1 << 30)  # showing and visible
-ENABLED = (1 << 8) | (1 << 24)   # enabled and sensitive
+SENSITIVE = 1 << 24
+ENABLED = (1 << 8) | SENSITIVE
 DEAD = (1 << 6) | (1 << 15) | (1 << 27)  # defunct, iconified, stale
 EXCLUDED = DEAD | EDITABLE
 PRESSES = ('click', 'press', 'activate')
@@ -174,7 +175,9 @@ def hit(win, target):
     return None
 
 def describe(obj, role, bits, frame, wid):
-    if role not in ROLES or bits & ENABLED != ENABLED:
+    # GTK 4 never says enabled, only sensitive.
+    usable = SENSITIVE if grid[0] else ENABLED
+    if role not in ROLES or bits & usable != usable:
         return None
     left, top, width, height = extents(obj)
     fx, fy, fw, fh = frame

@@ -141,6 +141,8 @@ def invoke(owner, path, interface, method, signature, args, timeout):
                 flags |= {'focus-defunct': 1 << 6, 'focus-iconified': 1 << 15,
                           'focus-stale': 1 << 27}.get(scene, 0)
         if path == '/button' and scene == 'disabled': flags &= ~enabled
+        if scene.startswith('gtk4'): flags &= ~(1 << 8) # it only says sensitive
+        if scene == 'gtk4-off' and path == '/link': flags &= ~(1 << 24)
         if path == '/button' and scene == 'checked': flags |= 1 << 4
         if path == '/button' and scene == 'mixed': return [flags, 1]
         if path == scene: flags |= 1 << 12
@@ -369,6 +371,8 @@ test(
     assert.equal(await driver.matches(doubled), true);
     assert.equal(await driver.press(doubled), true);
     assert.equal(calls.length, 4);
+    scene = "gtk4-off";
+    assert.deepEqual((await driver.snapshot()).controls, [plain.controls[0]]);
     scene = "gtk4-covered";
     const under = { window, control: plain.controls[0] };
     assert.equal(await driver.press(under), false);
