@@ -97,6 +97,17 @@ const driver =
     ? require("../app/linux").linux()
     : require("../app/native");
 if (process.platform === "linux") require("../app/linux").linux = () => driver;
+// Windows doesn't let a test take the front from an app somebody is using, and
+// then the bar never counts as focused. Go by Electron for our own windows.
+if (process.platform === "win32") {
+  const front = driver.active;
+  driver.active = () => {
+    const own = BrowserWindow.getAllWindows().find((win) =>
+      BrowserWindow.prototype.isFocused.call(win),
+    );
+    return own ? own.getNativeWindowHandle().readBigUInt64LE() : front();
+  };
+}
 require("../app/codex").Server = class {
   async account() {
     return false;
