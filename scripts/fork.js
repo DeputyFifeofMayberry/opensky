@@ -88,6 +88,9 @@ function build() {
       "node_modules/electron-builder/cli.js",
       ...["--win", "nsis", "--x64", "--publish", "never"],
       "--config.extraMetadata.version=" + version,
+      // cross-spawn 7.1.2 breaks quotes for the makensis.cmd of the newer tools.
+      // This older set runs makensis.exe itself.
+      "--config.toolsets.nsis=0.0.0",
     ],
   ])
     execFileSync(process.execPath, args, {
@@ -100,7 +103,8 @@ function build() {
 function install() {
   const file = setup(current());
   if (!existsSync(file)) throw Error("Build this commit first.");
-  execFileSync(file, { stdio: "inherit" });
+  // It closes Opensky, keeps the settings and opens the new version.
+  execFileSync(file, ["/S", "--force-run"], { stdio: "inherit" });
   console.log("Installed " + installed());
 }
 
