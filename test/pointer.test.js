@@ -221,7 +221,8 @@ function dragDesk({ during = () => {}, refuse = () => false } = {}) {
     pin: (p) => ((state.pinned = true), put(p)),
     unpin: () => (state.pinned = false),
     active: () => state.front,
-    rootAt: ({ x }) => (x < 400 ? "source" : "other"),
+    rootAt: ({ x }) => (x < 400 ? "source" : (state.over ?? "other")),
+    frameOf: () => state.frame ?? { x: 0, y: 0, width: 400, height: 800 },
     desktop: () => false,
     passing: (window) => window === "taskbar",
     pressing: () => state.down,
@@ -462,6 +463,59 @@ test("a drag waits for a button the person holds, and gives up without pressing"
   stuck.driver.pressing = () => true;
   await assert.rejects(stuck.drag(), /You took control/);
   assert.deepEqual([stuck.log, stuck.at], [[], { x: 10, y: 20 }]);
+});
+
+test("a window that covers the drop point stops the drag", async () => {
+  const back = [
+    ["press", 100, 100],
+    ["release", 100, 100],
+  ];
+  // Right after the press, or while the pointer is on its way.
+  for (const from of [grab.x, 400])
+    for (const over of ["source", "popup"]) {
+      const d = dragDesk({
+        during: (state) => {
+          if (state.at.x >= from) state.over = over;
+        },
+      });
+      await assert.rejects(d.drag(), /target changed/);
+      assert.deepEqual(d.log, back);
+      // It never even left if that was clear before the first move.
+      if (from === grab.x) assert(d.path.every(([x]) => x === grab.x));
+    }
+  // Moving or resizing that window itself changes what is there.
+  for (const over of ["source", "behind"]) {
+    const d = dragDesk({
+      during: (state) => {
+        if (state.at.x < 400) return;
+        state.over = over;
+        state.frame = { x: 600, y: 300, width: 400, height: 800 };
+      },
+    });
+    await d.drag();
+    assert.deepEqual(d.log.at(-1), ["release", 700, 400]);
+  }
+});
+
+test("a drag pins the mouse again when a window that came forward let it go", async () => {
+  let free = 0;
+  const d = dragDesk({
+    during: (state) => {
+      if (!state.pinned) free++;
+      if (state.time - state.pressed < 40) state.pinned = false;
+    },
+  });
+  await d.drag();
+  assert.equal(free, 0);
+});
+
+test("a counter that fails right after the press still lets go", async () => {
+  const d = dragDesk();
+  d.driver.clicks = () => {
+    throw Error("no counter");
+  };
+  await assert.rejects(d.drag(), /no counter/);
+  assert.equal(d.down, false);
 });
 
 test("quitting during a drag goes back and lets go at once", async () => {

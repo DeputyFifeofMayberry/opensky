@@ -123,12 +123,15 @@ class Pointer {
       signal.throwIfAborted();
       place(start);
       const source = driver.rootAt(start);
+      const goal = driver.rootAt(end);
+      const frame = () => JSON.stringify(driver.frameOf(source));
+      const framed = frame();
       let front = driver.active();
-      driver.hold(start, end);
-      this.dragged = () => place(start);
-      const clicks = driver.clicks();
+      let clicks;
       const same = (a, b) =>
         a === b || (driver.desktop(a) && driver.desktop(b));
+      driver.hold(start, end);
+      this.dragged = () => place(start);
       // Returns whether the right window is in front. It can take a moment to
       // get there, and Windows then names none or the taskbar.
       const look = () => {
@@ -145,15 +148,25 @@ class Pointer {
         if (same(now, source)) front = source;
         return right;
       };
-      const rest = async (ms) => {
+      // The press can bring its window forward, right over the place to drop.
+      // Moving or resizing that window is fine: then nothing is dropped.
+      const uncovered = () => {
+        if (!same(driver.rootAt(end), goal) && frame() === framed)
+          throw Error(targetChanged);
+      };
+      const rest = async (ms, at) => {
         for (const until = this.now() + ms; this.now() < until;) {
           await this.delay(10);
           look();
+          // Windows forgets the pin when another window comes forward.
+          driver.pin(at);
         }
       };
       try {
+        clicks = driver.clicks();
         // Apps need a moment to notice the press, and later the place to drop.
-        await rest(dragRest);
+        await rest(dragRest, start);
+        uncovered();
         const began = this.now();
         for (let part = 0; part < 1;) {
           // A slow moment makes the next move longer. It still can't jump there.
@@ -165,8 +178,9 @@ class Pointer {
           await this.delay(10);
           look();
         }
-        await rest(dragRest);
+        await rest(dragRest, end);
         if (!look()) throw Error(targetChanged);
+        uncovered();
         place(end);
       } catch (error) {
         if (!stay) {

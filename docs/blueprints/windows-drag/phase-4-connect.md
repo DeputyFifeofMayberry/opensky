@@ -154,3 +154,4 @@ Manual (user, only after the build is fully complete):
 ## Progress
 
 - 2026-12-26: Step 1 done: 1,891 pass, 10 skipped, 0 fail. The parts of steps 2 to 4 without real input are built: 1,902 pass, 10 skipped, 0 fail, and `npm run smoke` passes. Next: the review, then the real drags with consent.
+- 2026-12-26: Review of all phases done, before any real input. Fixed: the press could bring the dragged window over the drop point; the same item dragged from another spot on it wasn't a repeat; a window coming forward let the mouse go for a moment; a failing click counter could have left the button down. Open: a 1-pixel line in Paint may count as no visible change, which the Paint test has to show. Not changed: stalls of more than about 0.5 seconds in total can hold the button for over 1 second, and the hint for a wrong step in a close-up doesn't name drag. 1,906 pass, 10 skipped, 0 fail.

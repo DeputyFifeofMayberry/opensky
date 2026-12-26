@@ -68,7 +68,11 @@ function upToNextLook(steps) {
   };
 }
 function signature({ action, x, y, toX, toY, dy, text }, item) {
-  if (action === "drag") return { action, x, y, toX, toY };
+  if (action === "drag") {
+    const { window, control } = item?.target ?? {};
+    const id = control && JSON.stringify([window, control.id]);
+    return { action, x, y, toX, toY, id };
+  }
   if (action.includes("click")) {
     if (!item) {
       return Number.isFinite(x) && Number.isFinite(y)
@@ -83,6 +87,9 @@ function signature({ action, x, y, toX, toY, dy, text }, item) {
 function repeats(attempt, retry) {
   if (!retry || typeof retry !== "object" || typeof attempt !== "object")
     return attempt === retry;
+  // Another spot on the same item is still the same start.
+  const there = !!attempt.id && attempt.id === retry.id;
+  if (there) attempt = { ...attempt, x: retry.x, y: retry.y };
   return (
     attempt.action === retry.action &&
     Math.abs(attempt.x - retry.x) < 5 &&

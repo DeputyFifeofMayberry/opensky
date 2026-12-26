@@ -1350,3 +1350,19 @@ test("text that was held back doesn’t let a failed drag come again", async () 
   await guard.observe("a|b|note");
   await assert.rejects(guard.before(drag, noop), /no visible effect/);
 });
+
+test("a failed drag of the same item from another spot on it is still a repeat", async () => {
+  const from = { ...drag, x: 480, y: 500 };
+  const { guard, events } = setup({ reviewMode: () => "never" });
+  await guard.observe("before");
+  await guard.before(from, noop);
+  await guard.after(from, false);
+  await guard.observe("before");
+  await assert.rejects(
+    guard.before({ ...from, x: 520 }, noop),
+    /no visible effect/,
+  );
+  // Somewhere else is another drag.
+  await guard.before({ ...from, x: 520, toX: 700 }, noop);
+  assert(!events.includes("press"));
+});
