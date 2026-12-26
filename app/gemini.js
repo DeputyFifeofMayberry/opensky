@@ -495,8 +495,9 @@ class Gemini {
       this.turn = null;
       clearTimeout(this.timer);
       const reply = finalReply(turn).trim();
-      // Silence after a plan that didn't run doesn't mean that it's done.
-      if (!lost && (reply || !turn.corrected)) this.done(reply || "Done");
+      // Silence only means that it's done after a plan that ran.
+      const ended = turn.rounds ? !turn.corrected : turn.written !== undefined;
+      if (!lost && (reply || ended)) this.done(reply || "Done");
       else if (turn.rounds) this.done("Paused. Ask to continue.");
       // Without any words it was only a noise.
       else this.missed(!turn.asked);

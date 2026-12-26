@@ -411,6 +411,8 @@ class Live {
         }
         if (!calls.length) {
           this.invoke = null;
+          // Without a step or an answer, nothing is done.
+          if (!this.rounds && !this.reply.trim()) return this.missed();
           // Silence after a plan that didn't run doesn't mean that it's done.
           const paused = this.corrected === g && !this.reply.trim();
           this.done(paused ? "Paused. Ask to continue." : this.reply || "Done");

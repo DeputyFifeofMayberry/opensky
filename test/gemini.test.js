@@ -457,6 +457,33 @@ test("silence after a plan that didn't run is never called done", async (t) => {
   await bot.receive({ done: true });
   assert.deepEqual([answers, errors], [["Paused. Ask to continue."], []]);
 });
+test("an empty answer through OpenRouter is never called done if nothing ran", async (t) => {
+  const missed = [];
+  const { bot, actions, answers, errors } = setup(t, "routerlive", {
+    missed: (brief) => missed.push(brief),
+  });
+  await start(bot);
+  await bot.ask("Click Save");
+  await bot.receive({ done: true });
+  assert.deepEqual(missed, [false]);
+  // Without any words it was only a noise.
+  bot.audio(Buffer.alloc(960));
+  await flush();
+  for (const [heard, brief] of [
+    [{}, true],
+    [{ transcript: "Click Save" }, false],
+  ]) {
+    await bot.receive({ spoken: true, ...heard });
+    await bot.receive({ done: true });
+    assert.equal(missed.at(-1), brief);
+  }
+  assert.deepEqual([missed.length, answers], [3, []]);
+  // After a step, silence still ends the request.
+  await bot.ask("Click Save");
+  await bot.receive({ calls: [call] });
+  await bot.receive({ done: true });
+  assert.deepEqual([actions.length, answers, errors], [1, ["Done"], []]);
+});
 test("Windows typing pauses spare the live deadline only during input", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const text = "x".repeat(5000);

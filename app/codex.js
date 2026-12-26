@@ -560,6 +560,7 @@ class Subscription {
         throw e;
       }
       if (this.current !== active) return;
+      if (!box) active.acted = true;
       this.arm();
       const shot = await active.view.read(() => this.current === active, box);
       if (this.current !== active) return;
@@ -622,6 +623,8 @@ class Subscription {
       }
       if (active.replanned?.round === active.rounds && !active.reply.trim())
         throw active.replanned.error;
+      // Without a step or an answer, nothing is done.
+      if (!active.acted && !active.reply.trim()) return this.missed();
       this.done(active.reply || "Done");
     }
   }

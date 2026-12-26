@@ -524,3 +524,43 @@ test("Realtime restricts a control click to the opted-in screen binding", async 
     client.close();
   }
 });
+
+test("Realtime never calls a request done if the AI neither acted nor answered", async () => {
+  const ends = [];
+  const { client, ws, errors, acted } = setup({
+    done: (message) => ends.push(message),
+    missed: (brief) => ends.push(brief ? "ignored" : "missed"),
+  });
+  ws.open();
+  const respond = (output) =>
+    client.receive({
+      type: "response.done",
+      response: {
+        metadata: { turn: String(client.generation) },
+        status: "completed",
+        output,
+      },
+    });
+  await client.ask("Click Save");
+  await respond([]);
+  await client.receive({ type: "input_audio_buffer.speech_started" });
+  await client.receive({ type: "input_audio_buffer.committed" });
+  await respond([]);
+  assert.deepEqual(ends, ["missed", "missed"]);
+
+  // The conversation goes on. After a step, silence still ends the request.
+  await client.ask("Click Save");
+  const steps = [{ action: "click", effect: "none", x: 7, y: 5 }];
+  await respond([
+    {
+      type: "function_call",
+      status: "completed",
+      name: "desktop",
+      call_id: "save",
+      arguments: JSON.stringify({ steps }),
+    },
+  ]);
+  await respond([]);
+  assert.deepEqual([ends.at(-1), acted.length, errors], ["Done", 1, []]);
+  client.close();
+});

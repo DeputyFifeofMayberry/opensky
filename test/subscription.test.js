@@ -1226,3 +1226,44 @@ test("ChatGPT pauses after 20 rounds instead of calling it a failure", async () 
   }
   assert.equal(events.filter(Array.isArray).length, 20);
 });
+
+test("ChatGPT never calls a turn done if it neither acted nor answered", async () => {
+  const region = { x: 300, y: 200, w: 150, h: 100 };
+  const save = { action: "click", effect: "none", x: 7, y: 5 };
+  const zoom = { action: "zoom", effect: "none", ...region };
+  const full = screenshot("blue");
+  for (const [step, delta, expected] of [
+    [null, "", "missed"],
+    [null, " \n", "missed"],
+    // Looking closely isn't a step.
+    [zoom, "", "missed"],
+    [save, "", "Done"],
+    [null, "It’s blue.", "It’s blue."],
+  ]) {
+    const ends = [];
+    const { bot } = client(Mock, {
+      frame: async () => full,
+      zoom: async () => ({ frame: full, image: screenshot("red"), region }),
+      done: (message) => ends.push(message),
+      missed: (brief) => ends.push(brief ? "ignored" : "missed"),
+    });
+    await bot.ask("Click Save");
+    const params = { threadId: "test", turnId: "turn" };
+    if (step)
+      await bot.receive({
+        ...tool,
+        params: { ...tool.params, arguments: { steps: [step] } },
+      });
+    if (delta)
+      await bot.receive({
+        method: "item/agentMessage/delta",
+        params: { ...params, delta },
+      });
+    await bot.receive({
+      method: "turn/completed",
+      params: { ...params, turn: { id: "turn", status: "completed" } },
+    });
+    assert.deepEqual(ends, [expected]);
+    bot.close();
+  }
+});
