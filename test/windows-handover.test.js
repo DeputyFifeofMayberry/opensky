@@ -144,11 +144,18 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
   ipcMain.handle = (name, handler) => {
     if (name === "voice")
       state.startVoice = () => handler({ sender: bar.webContents });
+    if (name === "openSetup")
+      state.openSetup = (step) => handler({ sender: bar.webContents }, step);
   };
   const bounds = { x: 0, y: 0, width: 1000, height: 1000 };
   const mocks = {
     electron: {
-      app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
+      app: {
+        commandLine: { appendSwitch() {} },
+        requestSingleInstanceLock: () => false,
+        quit() {},
+        on() {},
+      },
       shell: {
         async openExternal(url) {
           state.opened.push(url);
@@ -279,6 +286,8 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
         },
         command: text => ipcMain.listeners("command")[0]({ sender: bar.webContents }, text),
         carry: () => ipcMain.listeners("next")[0]({ sender: bar.webContents }, "carry"),
+        next: (act) => ipcMain.listeners("next")[0]({ sender: bar.webContents }, act),
+        set setup(value) { setup = value; },
         point: (text) => guard.point(text),
         shared: () => shared().id,
         cancel: () => cancel(),
@@ -1722,6 +1731,25 @@ test("opening Settings from the menu ends listening first", async (t) => {
   // is about to type a key into Settings.
   desk.api.choose("settings");
   assert.equal(desk.api.voice, false);
+});
+
+test("opening setup from the bar ends listening first", async (t) => {
+  for (const open of [
+    (desk) => desk.openSetup("access"),
+    (desk) => desk.api.next("setup:access"),
+  ]) {
+    const desk = desktop(t);
+    const steps = [];
+    desk.api.setup = {
+      owns: () => false,
+      stopTrial() {},
+      open: (step) => steps.push([step, desk.api.voice]),
+    };
+    await desk.api.listen();
+    assert.equal(desk.api.voice, true);
+    await open(desk);
+    assert.deepEqual(steps, [["access", false]]);
+  }
 });
 
 test("a sentence never follows the person into another window or box", async (t) => {
