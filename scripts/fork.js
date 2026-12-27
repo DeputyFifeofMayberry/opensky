@@ -1,12 +1,13 @@
 // Keeps the installed Windows app equal to this fork.
 //   node scripts/fork.js          compare upstream, this branch and the installed app
-//   node scripts/fork.js update   merge upstream into dev, test, build and install
+//   node scripts/fork.js update   merge upstream into dev and test it
+//   node scripts/fork.js release  test, build and install dev, then push it as master
 //   node scripts/fork.js build    only build and check an installer
 //   node scripts/fork.js install  only run that installer
 // Each step has to pass before the next one, so a failure leaves the installed
 // app alone. Claude Code resolves conflicts, and the tests decide if that's good
-// enough. Work happens on dev. master is the commit that was last installed, and
-// only master is pushed.
+// enough. Work happens on dev. master is the last full app update, and only
+// release changes it.
 const { execFileSync, execSync } = require("node:child_process");
 const {
   existsSync,
@@ -70,7 +71,7 @@ function status() {
   );
   if (dirty) console.log("Changes    uncommitted, so they can’t be built yet");
   console.log(
-    `Installed  ${running}${running === version ? ", the latest" : `, not this commit. Run: node scripts/fork.js ${existsSync(setup(version)) ? "install" : "build"}`}`,
+    `Installed  ${running}${running === version ? ", the latest" : `, not this commit. For a full app update, run: node scripts/fork.js release`}`,
   );
 }
 
@@ -137,11 +138,10 @@ function install() {
       ![version, before].some((kept) => name.includes(kept + "-"))
     )
       rmSync(join(dist, name));
-  release();
 }
 
 // Without a plus sign, both commands can only move master forward.
-function release() {
+function moveMaster() {
   if (git("rev-parse", "HEAD") !== git("rev-parse", "master"))
     git("fetch", "--quiet", ".", "HEAD:master");
   git("push", "--quiet", "origin", "master");
@@ -227,39 +227,46 @@ function merge() {
     if (existsSync(join(project, git("rev-parse", "--git-path", "MERGE_HEAD"))))
       git("merge", "--abort");
     throw Error(
-      `${error.message}\nThe merge was undone, and nothing was installed.${files.length ? " Merge upstream/main by hand. Conflicts:\n" + files.join("\n") : ""}`,
+      `${error.message}\nThe merge was undone.${files.length ? " Merge upstream/main by hand. Conflicts:\n" + files.join("\n") : ""}`,
     );
   }
   if (files.length)
     console.log("Claude resolved conflicts. See them with: git show HEAD");
 }
 
-async function update() {
+function onDev() {
   clean();
   if (git("branch", "--show-current") !== "dev")
-    throw Error("Updates go into dev. Run: git switch dev");
+    throw Error("Work happens on dev. Run: git switch dev");
+}
+
+function update() {
+  onDev();
   git("fetch", "--quiet", "--all");
-  const before = git("rev-parse", "HEAD");
   merge();
-  if (installed() !== current()) {
-    // A merge has already passed the tests.
-    if (git("rev-parse", "HEAD") === before) {
-      dependencies();
-      show("npm run check");
-    }
-    await build();
-    install();
-  }
   status();
 }
 
-module.exports = { forkVersion, merge, release };
+async function release() {
+  onDev();
+  dependencies();
+  show("npm run check");
+  if (installed() !== current()) {
+    await build();
+    install();
+  }
+  moveMaster();
+  status();
+}
+
+module.exports = { forkVersion };
 if (require.main === module) {
-  const commands = { status, update, build, install };
+  const commands = { status, update, release, build, install };
   const command = commands[process.argv[2] ?? "status"];
   Promise.resolve()
     .then(() => {
-      if (!command) throw Error("Use status, update, build or install.");
+      if (!command)
+        throw Error("Use status, update, release, build or install.");
       return command();
     })
     .catch((error) => {
