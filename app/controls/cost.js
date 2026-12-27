@@ -270,23 +270,29 @@ const patterns = Object.entries(latin).map(([kind, words]) => [
 ]);
 // These look expensive but only open a page or sort a list.
 const harmless = RegExp(
-  "^(?:orders|order (?:by|history)|posts$|bookings$|payments?$|shared|move (?:up|down)|" +
+  "^(?:orders|order (?:by|history)|posts$|bookings$|payments?$|shared|" +
     [
       // Help pages, and the link about privacy at the end of a page.
       "how (?:to|do|can) |why |learn (?:how|more|about) ",
       "(?:do not|don[’']t) (?:share|sell) ",
-      "nach (?:oben|unten|links|rechts) (?:verschieben|bewegen)",
-      "déplacer vers (?:le |la )?(?:haut|bas|droite|gauche)",
-      "mover (?:hacia |para )?(?:la |a )?(?:arriba|abajo|cima|baixo|izquierda|derecha|esquerda|direita)",
-      "sposta (?:su|giù|indietro|avanti|in (?:alto|basso)|a (?:destra|sinistra))",
-      "verplaats (?:omhoog|omlaag|naar (?:boven|beneden|links|rechts))",
-      "переместить (?:вверх|вниз|выше|ниже|влево|вправо)",
-      "przenieś (?:w (?:górę|dół|lewo|prawo)|do góry|na dół)",
       "नीचे मूव|ऊपर मूव",
       "(?:뒤로|앞으로|위로|아래로|처음으로|홈으로) 이동",
     ].join("|") +
-    ")",
-  "i",
+    "|(?:" +
+    // Whole words only, or “Move downloads to Trash” would be “Move down”.
+    [
+      "move (?:up|down)",
+      "nach (?:oben|unten|links|rechts) (?:verschieben|bewegen)",
+      "déplacer vers (?:le |la )?(?:haut|bas|droite|gauche)",
+      "mover (?:hacia |para )?(?:la |a )?(?:arriba|abajo|cima|baixo|izquierda|derecha|esquerda|direita)",
+      // “Sposta su iCloud Drive” means “Move to”.
+      "sposta (?:su$|giù|indietro|avanti|in (?:alto|basso)|a (?:destra|sinistra))",
+      "verplaats (?:omhoog|omlaag|naar (?:boven|beneden|links|rechts))",
+      "переместить (?:вверх|вниз|выше|ниже|влево|вправо)",
+      "przenieś (?:w (?:górę|dół|lewo|prawo)|do góry|na dół)",
+    ].join("|") +
+    ")(?![\\p{L}\\p{N}]))",
+  "iu",
 );
 // “Allow all cookies” gives a website nothing that another click can't take back.
 const cookies =
