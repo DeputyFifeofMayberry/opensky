@@ -640,22 +640,33 @@ test("only a result that is there for sure lets the AI do the same again", async
   }
 });
 test("a late change the person can have made confirms nothing", async () => {
-  for (const when of ["during the step", "while the AI answers"]) {
-    let clicks = 0;
-    let screen = "start";
-    const guard = desk(async () => screen, { clicks: () => clicks });
-    const step = { action: "press", text: "enter" };
-    await guard.observe("start");
-    await guard.before(step, noop);
-    const hand = { ...guard.hands(), own: {} };
-    if (when === "during the step") clicks++;
-    await guard.after(step, false, { settle: true, hand });
-    if (when !== "during the step") clicks++;
-    screen = "theirs";
-    await guard.late();
-    guard.saw(screen);
-    await guard.observe(screen);
-    assert.equal(guard.unverified, true, when);
+  for (const [step, extra, scroll] of [
+    [{ action: "press", text: "enter" }, {}],
+    [down, { scrollChanged: (a, b) => b === "theirs" }, { x: 50, y: 50 }],
+  ]) {
+    for (const when of ["during the step", "while the AI answers", "never"]) {
+      const name = `${step.action}, ${when}`;
+      let clicks = 0;
+      let screen = "start";
+      const guard = desk(async () => screen, {
+        clicks: () => clicks,
+        strokes: () => 0,
+        ...extra,
+      });
+      await guard.observe("start");
+      await guard.before(step, noop);
+      const hand = { ...guard.hands(), own: {}, scroll };
+      if (when === "during the step") clicks++;
+      await guard.after(step, false, { settle: true, hand });
+      assert.equal(guard.unverified, true, name);
+      if (when === "while the AI answers") clicks++;
+      screen = "theirs";
+      await guard.late();
+      guard.saw(screen);
+      await guard.observe(screen);
+      // If they did nothing, it can only be the step's own late result.
+      assert.equal(guard.unverified, when !== "never", name);
+    }
   }
 });
 test("something that passes through one picture isn't a late result", async (t) => {

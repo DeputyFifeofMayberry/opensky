@@ -2465,6 +2465,8 @@ test("a sound holds back the next action only until it’s clear what it was", a
     push(10, true);
     // The rest of the sound arrives while the answer is about to be used.
     desk.later(40, () => push(4, true));
+    // It’s over a moment later. The microphone also delivers the quiet.
+    desk.later(80, () => push(10));
     await reply({ ...click, effect: "none" });
     assert.deepEqual(desk.sent, words ? [] : [["click"]]);
     assert.equal(desk.api.voice, true);

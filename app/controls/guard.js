@@ -1765,10 +1765,11 @@ class Guard {
       !this.strayed
         ? (later) => {
             if (opening && hand?.atApp?.() === false) return null;
-            if (scrolling || field) return unchanged(later) ? null : "certain";
-            // Their own click or key since then can be the reason too.
+            // Their own click or key since then can be the reason, even
+            // for text in the same field or a page that moved.
             const { clicks, strokes } = this.hands();
             if (clicks !== now.clicks || strokes !== now.strokes) return null;
+            if (scrolling || field) return unchanged(later) ? null : "certain";
             if (local && !unchanged(later)) return "here";
             if (this.patchMatches(earlier, later, { action: "wait" }))
               return null;

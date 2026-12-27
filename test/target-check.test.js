@@ -651,6 +651,20 @@ test("clicks before Opensky's latest picture don't count", async () => {
   await desk.guard.before(type, fine);
 });
 
+test("text that shows late in its box counts only if the person did nothing", async () => {
+  for (const theirs of [false, "clicks", "strokes"]) {
+    const desk = desktop();
+    await desk.look();
+    await desk.guard.before(type, fine);
+    const hand = { ...desk.guard.hands(), own: {} };
+    await desk.guard.after(type, false, { settle: true, hand });
+    assert.equal(desk.guard.unverified, true);
+    if (theirs) desk[theirs]++;
+    desk.draw("words", 90);
+    await desk.guard.late();
+    assert.equal(desk.guard.unverified, !!theirs);
+  }
+});
 test("suggestions open after Opensky's own typing, and Enter follows", async () => {
   const desk = desktop();
   await desk.look();
