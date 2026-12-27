@@ -162,6 +162,24 @@ test("everyday buttons ask in every language, not only in English", () => {
     assert.equal(cost(click("none"), { item: item(name) }), null, name);
 });
 
+test("moving something elsewhere asks, even if it starts like a direction", () => {
+  const asks = {
+    move: `Move downloads · Move Downloaded Files… · Move updates to folder
+      Sposta sulla Scrivania · Sposta su iCloud Drive`,
+    delete: "Move Downloads to Trash · Move uploads to Recycle Bin and delete",
+  };
+  for (const [kind, names] of Object.entries(asks))
+    for (const name of names.split(/ · |\n\s*/))
+      assert.equal(cost(click("none"), { item: item(name) }), kind, name);
+  // These only change the order of a list.
+  const order = `Move up · Move down · Move Down… · Move up one level · Sposta su
+    Sposta giù · Sposta in alto · Mover abajo · Verplaats omhoog
+    Déplacer vers le bas · Переместить вниз · Przenieś w dół
+    Nach unten verschieben · 위로 이동 · 위로 이동하기 · नीचे मूव करें`;
+  for (const name of order.split(/ · |\n\s*/))
+    assert.equal(cost(click("none"), { item: item(name) }), null, name);
+});
+
 test("a space or a mark that nobody sees doesn’t hide what a button does", () => {
   for (const name of [
     "Don’t\u00a0Save",
