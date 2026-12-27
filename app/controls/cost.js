@@ -338,8 +338,10 @@ function submits(step, app) {
 function key(step, app, platform) {
   const chord = step.text.toLowerCase();
   if (chord === "enter" || chord === "space") return submits(step, app);
-  if (chord === "shift+enter") return null;
-  if (/\+enter$/.test(chord)) return "send";
+  // Most terminals leave out the held keys and send a plain Return.
+  const shell = !app || terminals.test(app.id) ? submits(step, app) : null;
+  if (chord === "shift+enter") return shell;
+  if (/\+enter$/.test(chord)) return shell === "run" ? "run" : "send";
   if (/(?:^|\+)(?:delete|backspace)$/.test(chord)) {
     if (chord === "backspace") return null;
     if (
@@ -365,14 +367,15 @@ function key(step, app, platform) {
   )
     return "send";
   if (key === "v" && primary && modifiers.includes("alt")) return "move";
-  // A pasted line break runs the command in front of it.
+  // A pasted line break runs the command in front of it. Ctrl+M and Ctrl+J are
+  // Return and a line break to a shell.
   if (
-    key === "v" &&
-    (primary || ctrl) &&
-    !modifiers.includes("alt") &&
-    (!app || terminals.test(app.id))
+    (key === "v"
+      ? primary || ctrl
+      : /^[mj]$/.test(key) && (ctrl || (primary && platform !== "darwin"))) &&
+    !modifiers.includes("alt")
   )
-    return app ? "run" : "unknown";
+    return shell;
   return null;
 }
 

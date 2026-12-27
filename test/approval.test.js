@@ -388,6 +388,33 @@ test("Return runs commands in a terminal and sends in a chat", () => {
   );
 });
 
+test("other ways to press Return in a terminal ask too", () => {
+  const keys = ["shift+enter", "primary+enter", "ctrl+m", "ctrl+shift+j"];
+  for (const id of ["com.apple.Terminal", "cmd.exe", "Code.exe"])
+    for (const key of keys)
+      assert.equal(
+        cost(press(key, "none"), { app: { id, name: id } }),
+        "run",
+        id + " " + key,
+      );
+  for (const key of ["shift+enter", "ctrl+m", "ctrl+j"]) {
+    assert.equal(cost(press(key, "none"), { app: null }), "unknown", key);
+    for (const app of [browser, chat])
+      assert.equal(cost(press(key, "none"), { app }), null, key);
+  }
+  // On a Mac, Command + M minimizes the window.
+  for (const [platform, kind] of [
+    ["win32", "run"],
+    ["linux", "run"],
+    ["darwin", null],
+  ])
+    assert.equal(
+      cost(press("primary+m", "none"), { app: terminal, platform }),
+      kind,
+      platform,
+    );
+});
+
 test("keys that delete files ask on each system", () => {
   const explorer = { id: "explorer.exe", name: "explorer" };
   assert.equal(cost(press("primary+backspace"), { app: browser }), "delete");

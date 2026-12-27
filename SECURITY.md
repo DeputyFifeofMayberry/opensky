@@ -144,7 +144,7 @@ Each list gets a new random prefix. The system’s window and control identifier
 Opensky decides on this computer, using:
 
 - the name of the button or link, in 16 languages
-- the app in front. Return runs a command in a terminal and sends a message in a chat app. If Opensky can’t tell which app it is, as with a Mac program that has no app ID, it asks before Return
+- the app in front. Return runs a command in a terminal and sends a message in a chat app. In a terminal, Return with other keys held, Ctrl + M and Ctrl + J count as Return. If Opensky can’t tell which app it is, as with a Mac program that has no app ID, it asks before Return
 - the key, such as Delete in File Explorer or Command + Delete
 - for a drag on Windows, the apps and windows at both ends. It asks if the drag starts or ends in File Explorer or on the desktop, goes to another window, or if Opensky can’t tell which app is there. A drag to the Recycle Bin counts as deleting. Opensky recognizes it by its name or its File Explorer window’s title, which it reads only on this computer. A drag that ends on the desktop can’t be allowed by voice
 
