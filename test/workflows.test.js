@@ -72,6 +72,45 @@ test("definitions survive a reload without persisting replay inputs", async (t) 
   await assert.rejects(run("run workflow find-text"), /not found/);
 });
 
+test("“please” after a workflow name is not part of the name", async (t) => {
+  const { run, actions, file } = setup(t);
+  await run('save workflow say ["type {{text}}"]');
+  await run('save workflow top ["page up"]');
+  await run('save workflow top-please ["page down"]');
+  await run('save workflow find ["find on page"]');
+  for (const voice of [false, true])
+    for (const text of [
+      "run workflow find please",
+      "Run workflow find, please.",
+      "Hey Opensky, could you run workflow find, please?",
+    ]) {
+      assert.equal(await run(text, voice), "Workflow complete", text);
+      assert.deepEqual(actions.splice(0), [
+        { action: "press", text: "primary+f" },
+      ]);
+    }
+  // A saved name comes first, and a value keeps every word.
+  await run("run workflow top please");
+  await run("run workflow top, please");
+  await run("run workflow say with yes, please");
+  assert.deepEqual(actions.splice(0), [
+    { action: "press", text: "pagedown" },
+    { action: "press", text: "pageup" },
+    { action: "type", text: "yes, please" },
+  ]);
+  for (const text of [
+    "run workflow missing please",
+    "run workflow please",
+    "run workflow find with, please",
+    // Without a comma, this could be the name of another workflow.
+    "delete workflow find please",
+  ])
+    await assert.rejects(run(text), undefined, text);
+  assert.deepEqual(actions, []);
+  assert(JSON.parse(fs.readFileSync(file, "utf8")).find);
+  assert.equal(await run("delete workflow find, please"), "Deleted find");
+});
+
 test("learning, editing and discarding need the bar, even on a typo", async (t) => {
   const { run, actions, file } = setup(t);
   for (const input of [
