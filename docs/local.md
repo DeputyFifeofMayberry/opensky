@@ -44,6 +44,8 @@ Once you’re listening with Whisper, you can say “Stop” or “Stop listenin
 
 The rest of this section is for Linux, or for running your own speech server. Set `OPENSKY_WHISPER_PORT` to use your server in place of the included one, for example to try the larger `small` model.
 
+**If non-English speech comes out as English with your own Whisper server**, check which model file the server loaded. `ggml-base.en.bin` is English-only. Use the multilingual `ggml-base.bin` instead and restart the server. Choose the language you’re speaking under **Settings → Voice → Language** to check recognition before trying **Automatic** again.
+
 **On Omarchy or Arch Linux**, there’s nothing to build. Install the ready-made package, download the `base` model (148 MB) and start the server:
 
 ```sh

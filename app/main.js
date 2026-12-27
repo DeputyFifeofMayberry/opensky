@@ -32,6 +32,7 @@ const {
   portalSource,
   needsX11Relaunch,
   relaunchX11,
+  hyprlandScale,
 } = require("./gnome");
 // Electron selects its display platform before running this file. Relaunch
 // before loading providers or taking the single-instance lock so both the
@@ -184,7 +185,9 @@ const {
   foreground,
   typeWindowsText,
   macText,
+  macRest,
 } = require("./input-guard");
+const { typeLiterally } = require("./input-method");
 const { idleSince } = require("./idle");
 const { x11Idle } = require("./x11-idle");
 const { language, translate } = require("./i18n");
@@ -252,6 +255,12 @@ const shortcuts = new LocalCommands();
 // GNOME does the same through its desktop portal.
 const compositor = Boolean(driver.hypr || driver.gnome);
 const providerEnv = takeProviderEnvironment(process.env);
+const drawnAt =
+  linux &&
+  process.argv.includes("--ozone-platform=x11") &&
+  hyprlandScale(process.env);
+if (drawnAt && !app.commandLine.hasSwitch("force-device-scale-factor"))
+  app.commandLine.appendSwitch("force-device-scale-factor", String(drawnAt));
 const mac = process.platform === "darwin";
 const windows = process.platform === "win32";
 let bar,
@@ -620,7 +629,11 @@ const guard = new Guard({
   },
   showLabel: mark,
   read: () => media("frame"),
-  front: frontApp,
+  // Without an ID, nobody knows whether it's a terminal or a chat.
+  front: () => {
+    const app = frontApp();
+    return app?.id ? app : null;
+  },
   rootAt: (point) => driver.rootAt?.(point) ?? null,
   appOf,
   titleOf: driver.titleOf,
@@ -1254,8 +1267,12 @@ handle("models", async () => {
 });
 const openMicrophone = () =>
   shell.openExternal(
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+    windows
+      ? "ms-settings:privacy-microphone"
+      : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
   );
+const microphoneOff = () =>
+  ["settings", "restricted"].includes(permissionState().mic);
 const oldAccess =
   mac && app.isPackaged
     ? new OldAccess(path.join(process.resourcesPath, "../Info.plist"))
@@ -1303,8 +1320,7 @@ handle("permissions", async (action) => {
       systemPreferences,
       cleared && permissionState().mic === "allow" ? null : openMicrophone,
     ).catch(() => {});
-  if (action === "mic" && process.platform === "win32")
-    shell.openExternal("ms-settings:privacy-microphone");
+  if (action === "mic" && windows) openMicrophone();
   if (action === "help" && linux)
     shell.openExternal(
       "https://github.com/saadkamal/opensky/blob/main/docs/linux.md",
@@ -1512,7 +1528,11 @@ async function show({ listen = true } = {}) {
   ui("focus");
   if (waylandOnly && previous?.error) problem(previous.error.message);
   tellNews();
-  if (opened && !busy && !voice && !windowOnly.active) ui("opened");
+  if (opened && !busy && !voice && !windowOnly.active) {
+    // The microphone's switch can have changed since the bar was last open.
+    if (windows) refreshSettings();
+    ui("opened");
+  }
 }
 // The app that gets the keyboard back on a Mac.
 const lastApp =
@@ -3168,16 +3188,19 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       // These desktops deliver each key to the current window. Never
       // queue the rest of the text while a focus change could redirect it.
       const gap = 12;
-      await driver.letters?.(s.text);
-      for (const character of s.text) {
-        const start = performance.now();
-        await checkKeys();
-        signal.throwIfAborted();
-        await driver.type(character, signal, target, check);
-        if (!localOnly && token === epoch)
-          live?.typingPause?.(performance.now() - start + gap);
-        await delay(gap);
-      }
+      await checkKeys();
+      await typeLiterally(driver, delay, async () => {
+        await driver.letters?.(s.text);
+        for (const character of s.text) {
+          const start = performance.now();
+          await checkKeys();
+          signal.throwIfAborted();
+          await driver.type(character, signal, target, check);
+          if (!localOnly && token === epoch)
+            live?.typingPause?.(performance.now() - start + gap);
+          await delay(gap);
+        }
+      });
       // A switch during the last key must stop even a single-character step.
       await checkKeys();
       typedIn = target;
@@ -3191,7 +3214,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
             : [s.text]) {
         await checkKeys();
         await driver.type(chunk, signal);
-        await delay(12);
+        await delay(mac ? macRest(chunk) : 12);
       }
     }
     // A click or key can change focus. A wait, a move or a mark can't
@@ -3322,6 +3345,7 @@ function connect() {
     ...(mode === "here"
       ? {
           server: () => onDevice.start(),
+          restart: (url) => onDevice.server.restart(url),
           pace: privatePace,
           smaller: (frame) =>
             jpeg(nativeImage.createFromDataURL(frame), 78, 1024),
@@ -3553,7 +3577,8 @@ ipcMain.on("resize", (event, width, height) => {
   position({ width, height });
 });
 ipcMain.on("stop", (event, reason) => {
-  if (setup?.trial) return setup.failedTrial();
+  if (setup?.trial)
+    return setup.failedTrial(microphoneOff() ? "microphone" : "");
   if (event.sender === bar?.webContents && reason === "microphone")
     return stop("Voice stopped. Check your microphone and try again.");
   stop();
@@ -3620,6 +3645,11 @@ async function startListening(requested, automatic) {
       if (automatic) return Promise.reject(Error("Cancelled"));
       throw error;
     });
+  // Don't wait for the speech program first, only to be refused.
+  if (windows && microphoneOff()) {
+    if (automatic) return;
+    throw Error("Voice stopped. Check your microphone and try again.");
+  }
   if (requested !== epoch) return;
   request = undefined;
   driver.beginInput?.();
@@ -4338,6 +4368,7 @@ else
     if (windows) bar.on("moved", trimBar);
     bar.webContents.on("before-input-event", (_, input) => barTyped(input));
     bar.setBounds(layout.place(primary().workArea, null));
+    trimBar();
     driver.steady?.().catch(() => {});
     if (mac)
       systemPreferences.subscribeWorkspaceNotification(
@@ -4401,7 +4432,9 @@ else
         open();
       }
     };
-    hotkey = new Hotkey(globalShortcut, toggle);
+    hotkey = new Hotkey(globalShortcut, toggle, {
+      needsShift: driver.needsShift,
+    });
     // GNOME and the Wayland-only mode set their shortcut in the desktop.
     if (!driver.gnome && !waylandOnly)
       hotkey.start(config.shortcut).then((value) => {

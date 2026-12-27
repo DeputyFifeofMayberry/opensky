@@ -115,8 +115,9 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
     },
   };
   const guard = new Guard({
-    // Positions of controls mean nothing on Hyprland.
-    bounds: () => (desk.window?.bounds ? null : bounds),
+    // Positions of controls mean nothing on Hyprland, or on X11 with a scale.
+    bounds: () => (desk.window?.bounds || desk.area ? null : bounds),
+    area: () => desk.area ?? bounds,
     access: {
       close() {},
       run: async (op, target) => desk.run?.(op, target) ?? null,
@@ -793,19 +794,20 @@ test("when an app doesn't answer on Linux, its window still has to look the same
     if (stops) await assert.rejects(keys, changed, place);
     else await keys;
   }
-  // Hyprland measures the window on its own display, in other units.
+  // Hyprland measures the window on its own display, in other units. X11 does so
+  // in the pixels of the shared one, whatever its scale is.
   const twice = ({ x, y, width, height }) =>
     box(2 * x, 2 * y, 2 * width, 2 * height);
-  for (const [place, stops] of [
+  for (const [place, stops, x11] of [
     ["terminal", false],
     ["video", true],
+    ["terminal", false, true],
+    ["video", true, true],
   ]) {
     const desk = desktop({ focus: null });
-    desk.window = {
-      ...window,
-      frame: twice(window.frame),
-      bounds: twice(bounds),
-    };
+    desk.window = { ...window, frame: twice(window.frame) };
+    if (x11) desk.area = twice(bounds);
+    else desk.window.bounds = twice(bounds);
     await desk.look();
     desk.draw(place, 20);
     const keys = desk.guard.before(type, fine);
@@ -1240,6 +1242,81 @@ test("a click whose target changed while the AI was thinking is decided again", 
   desk.draw("button", 60);
   const error = await desk.guard.recheck(before, click).catch((e) => e);
   assert.match(await desk.guard.lookAgain(error, [type]), /first step ran/);
+});
+test("a control that its page put there anew is clicked once", async () => {
+  // Such as after a reload. The old one is gone then, so nothing was sent. An
+  // app presses a button itself, and the pointer clicks a link.
+  places.save = box(680, 430, 80, 40);
+  const start = async (then = {}, options) => {
+    const old = { id: "old", role: "button", name: "Save", ...places.save };
+    if (then.link) old.role = "link";
+    const desk = desktop(options);
+    let shown = old;
+    desk.sent = [];
+    desk.run = (op, { control } = {}) => {
+      if (op === "snapshot") {
+        if (shown !== old) then.look?.(desk);
+        const window = shown === old ? "browser" : then.window || "browser";
+        return { window, controls: [shown] };
+      }
+      desk.sent.push(control.id);
+      if (control.id === "new") return then.again ?? true;
+      shown = { ...old, id: "new", ...then.change };
+      return op === "press" && "changed";
+    };
+    await desk.look();
+    [desk.item] = await desk.guard.observation.map;
+    return desk;
+  };
+  const middle = { action: "click", x: 500, y: 500, effect: "none" };
+  const go = async ({ guard }) => {
+    const before = await guard.before(middle, fine);
+    if (!before.pressed) await guard.recheck(before, middle);
+    return before;
+  };
+  const again = async (desk) => {
+    const error = await go(desk).then(
+      () => assert.fail("It was sent"),
+      (error) => error,
+    );
+    assert.match(error.message, changed);
+    return desk.guard.lookAgain(error);
+  };
+  for (const link of [false, true]) {
+    const desk = await start({ link });
+    assert.equal(!!(await go(desk)).pressed, !link);
+    assert.deepEqual(desk.sent, ["old", "new"]);
+    // Anything else about it, and the AI looks at the screen again.
+    for (const then of [
+      { change: { name: "Send" } },
+      { change: { role: "tab" } },
+      { change: { state: true } },
+      { change: { x: places.save.x + 2 } },
+      { change: { pointer: true } },
+      { window: "another" },
+      { look: (desk) => desk.draw("save", 60) },
+    ]) {
+      const other = await start({ link, ...then });
+      assert.match(await again(other), /was not sent.*Inspect/);
+      const seen = link && then.look ? ["old", "new"] : ["old"];
+      assert.deepEqual(other.sent, seen);
+    }
+    // It went away once more. Looking for it twice is enough.
+    const twice = await start({ link, again: link ? false : "changed" });
+    assert.match(await again(twice), /was not sent.*Inspect/);
+    assert.deepEqual(twice.sent, ["old", "new"]);
+    // The person allowed exactly the one they saw, or chose it by its number.
+    const allowed = await start({ link }, { time: { review: true } });
+    assert.equal(await again(allowed), null);
+    assert.deepEqual(allowed.sent, ["old"]);
+    const chosen = await start({ link });
+    const { run } = chosen;
+    chosen.run = () => true;
+    await chosen.guard.select(chosen.item);
+    chosen.run = run;
+    await assert.rejects(go(chosen), changed);
+    assert.deepEqual(chosen.sent, ["old"]);
+  }
 });
 test("a window that came forward can show more around an ordinary click", async () => {
   // The other window covered this until now, 40 units beside the pointer.

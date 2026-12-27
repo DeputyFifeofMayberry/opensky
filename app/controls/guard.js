@@ -1,4 +1,5 @@
 const { setTimeout: wait } = require("node:timers/promises");
+const { isDeepStrictEqual } = require("node:util");
 const {
   controlMap,
   hints,
@@ -320,6 +321,8 @@ class Guard {
     this.unverifiedLaunch = false;
     // How to tell from a later picture that the last step worked after all.
     this.awaited = null;
+    // A checkbox that didn't change: whether the app still shows it as it was.
+    this.asWas = null;
     this.lost = this.unseen = this.strayed = false;
     this.skipped = this.unplaced = this.answered = this.unfinished = false;
     this.looks = this.unclear = 0;
@@ -505,9 +508,10 @@ class Guard {
     const hands = this.hands();
     const at =
       (bounds && (await this.access.focus())) ?? (await this.windowAt?.());
-    // Hyprland measures a window on its own display.
-    const screen = at?.bounds ?? bounds;
-    if (!at || !screen) return null;
+    // Hyprland measures a window on its own display. With a scale on X11, the
+    // places of controls mean nothing, but a window is still known in pixels.
+    const screen = at && (at.bounds ?? bounds ?? this.area());
+    if (!screen) return null;
     const { window, source, field } = at;
     return {
       window,
@@ -578,7 +582,7 @@ class Guard {
     const frame = await this.read();
     signal.throwIfAborted();
     if (!frame || hit([item], item.x, item.y) !== item) stale();
-    this.observation = { frame, map: [item] };
+    this.observation = { frame, map: [item], exact: true };
   }
   async point(text, language) {
     const target = pointTarget(text, language);
@@ -707,10 +711,11 @@ class Guard {
     return run;
   }
   // An app can react after the time it was given. Its result still counts then.
-  notice(frame) {
-    const seen = !this.lost && this.awaited?.(frame);
+  // It takes more than a picture if the app itself said that it didn't work.
+  notice(frame, asked = !this.asWas) {
+    const seen = asked && !this.lost && this.awaited?.(frame);
     if (!seen || (seen === "elsewhere" && this.unverified)) return;
-    this.awaited = this.reason = null;
+    this.awaited = this.reason = this.asWas = null;
     this.unverified = this.unverifiedClick = this.unseen = false;
     this.unmeasured = false;
     // After a click or a key, something else can have changed meanwhile. Only
@@ -740,9 +745,13 @@ class Guard {
     while (this.uncertain) {
       const frame = await this.read();
       if (signal.aborted || observation !== this.observation) return;
-      const seen = frame ? this.awaited(frame) : null;
+      let seen = frame ? this.awaited(frame) : null;
+      if (seen && this.asWas) {
+        if (await this.asWas()) seen = null;
+        if (signal.aborted || observation !== this.observation) return;
+      }
       // The bar can still be fading out of one picture. A result stays.
-      if (seen === "certain" || (seen && last)) this.notice(frame);
+      if (seen === "certain" || (seen && last)) this.notice(frame, true);
       last = seen;
       if (performance.now() >= until + (seen ? 200 : 0)) return;
       if (this.uncertain) await this.delay(seen ? 120 : 200);
@@ -915,6 +924,8 @@ class Guard {
       signal.throwIfAborted();
     }
     const before = { frame, target: item?.target, windows };
+    // Someone chose or allowed exactly this one, so no other one will do.
+    before.exact = !!(goal || allowed || background || observation?.exact);
     before.place = {
       check,
       box: item && { x: item.left, y: item.top, w: item.w, h: item.h },
@@ -1056,14 +1067,25 @@ class Guard {
       }, 35);
       let ok;
       const hands = this.hands();
+      const press = (target) =>
+        this.access.run("press", { ...target, check: verify });
       try {
-        ok = await this.access.run("press", { ...item.target, check: verify });
+        ok = await press(item.target);
+        if (ok === "changed" && !paused) {
+          const again = await this.sameControl(before, step);
+          const now = again && (await this.read());
+          signal.throwIfAborted();
+          if (again && this.patchMatches(frame, now, step))
+            ok = await press(again);
+        }
       } finally {
         finished = true;
         clearInterval(poll);
       }
       if (paused) throw paused;
       signal.throwIfAborted();
+      // It went away before anything was sent.
+      if (ok === "changed") background ? stale() : redrawn(step);
       // Only a foreground button can fall back to the real pointer, and
       // only if the helper confirms it didn't send anything.
       if (goal && (ok === "unsent" || ok === "pointer")) stale();
@@ -1088,6 +1110,24 @@ class Guard {
       return { pressed: true, hands };
     }
     return before;
+  }
+  // A page can put the same button there anew, such as after a reload or when a
+  // list is brought up to date. The old one is gone then, and nothing was sent.
+  // It has to be in the same window and place with the same name and state. The
+  // caller checks that it looks the same too.
+  async sameControl(before, step) {
+    if (before.exact) return null;
+    const again = hit(await this.map(), step.x, step.y);
+    this.signal.throwIfAborted();
+    const { window, control } = again?.target ?? {};
+    const { target } = before;
+    if (
+      window !== target.window ||
+      !isDeepStrictEqual({ ...control, id: 0 }, { ...target.control, id: 0 })
+    )
+      return null;
+    this.attempt = signature(step, again);
+    return (before.target = again.target);
   }
   // Only Windows can identify the foreground window synchronously and count
   // both kinds of input. Movement of the person's own pointer is harmless.
@@ -1319,16 +1359,26 @@ class Guard {
         h = (24 * 1000) / height;
       area = { x: step.x - w / 2, y: step.y - h / 2, w, h };
     }
-    await this.recheck({ ...before, focus: null }, step, area);
+    const now = { ...before, focus: null };
+    await this.recheck(now, step, area);
+    before.target = now.target;
   }
   async recheck(before, step, area) {
-    const { target, frame, unanswered } = before;
+    const { frame, unanswered } = before;
+    let { target } = before;
     const { signal } = this;
     if (before.verify) await before.verify();
-    const same =
-      target &&
-      (unanswered ? "late" : await this.access.run("matches", target));
-    signal.throwIfAborted();
+    const matches = async () => {
+      const answer = await this.access.run("matches", target);
+      signal.throwIfAborted();
+      return answer;
+    };
+    let same = target && (unanswered ? "late" : await matches());
+    if (target && same !== "late" && same !== true) {
+      target = await this.sameControl(before, step);
+      same = target && (await matches());
+      if (same !== true) before.exact ? stale() : redrawn(step);
+    }
     if (same === "late") {
       // Pixels alone can't confirm a control after a redraw or tell whether
       // a toggle changed while the person was considering the click.
@@ -1344,7 +1394,7 @@ class Guard {
       const at = await this.focused();
       signal.throwIfAborted();
       if (at?.window !== target.window) stale();
-    } else if (target && same !== true) stale();
+    }
     const now = await this.read();
     signal.throwIfAborted();
     if (
@@ -1760,9 +1810,7 @@ class Guard {
     // Unless what they did can be the reason for it.
     const now = this.hands();
     this.awaited =
-      ((this.unseen && !unconfirmed) || this.unverifiedClick) &&
-      !disturbed &&
-      !this.strayed
+      (this.unseen || this.unverifiedClick) && !disturbed && !this.strayed
         ? (later) => {
             if (opening && hand?.atApp?.() === false) return null;
             // Their own click or key since then can be the reason, even
@@ -1776,6 +1824,12 @@ class Guard {
             return local ? "elsewhere" : "here";
           }
         : null;
+    // A focus ring around a checkbox isn't its tick. But one that got its tick
+    // late, or that left the list with its finished task, did react. Without an
+    // answer, nobody can tell.
+    this.asWas = unconfirmed
+      ? async () => (await this.access.run("matches", target)) !== false
+      : null;
     // A long scroll can leave nothing to compare. The AI sees where it went, so
     // it may go on, but not forever.
     const unmeasured = same && scrolled === null;

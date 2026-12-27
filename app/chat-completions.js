@@ -89,7 +89,7 @@ function claim(calls, seen) {
   for (const call of calls ?? []) {
     const id = call?.id;
     if (typeof id !== "string" || !id.trim()) continue;
-    if (seen.has(id)) throw Error("Paused · Duplicate tool request.");
+    if (seen.has(id)) throw Error("Duplicate tool request.");
     seen.add(id);
   }
 }

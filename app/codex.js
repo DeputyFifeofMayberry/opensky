@@ -515,7 +515,7 @@ class Subscription {
     }
     if (method === "item/tool/call") {
       if (id == null || active.seen?.has(id))
-        throw Error("Paused · Duplicate tool request.");
+        throw Error("Duplicate tool request.");
       (active.seen ??= new Set()).add(id);
       if (++active.rounds > maxRounds) throw Error(longPause);
       // Another one is still running, or it was invalid and ends the request.

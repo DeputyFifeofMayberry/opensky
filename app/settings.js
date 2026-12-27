@@ -737,12 +737,18 @@ function stopRecording(action = "cancel") {
   // Leaving the page resumes the old shortcut. A change registers its own.
   if (action === "cancel") sky.invoke("shortcut", "cancel").catch(fail);
 }
-// Electron's names for the keys. The physical key counts, so the shortcut
-// stays the same on every keyboard layout.
-function keyOf({ code }) {
+// Electron's names for the keys. It finds a letter or a digit by what the key
+// types. Named by its place on a US keyboard, it would be another key on a
+// French one.
+function keyOf({ code, keyCode }) {
+  // An input method can hide what the key types. Its keyboard has the letters
+  // where a US one has them.
+  const typed =
+    keyCode === 229
+      ? code.replace(/^(?:Key|Digit)/, "")
+      : String.fromCharCode(keyCode);
+  if (/^[A-Z0-9]$/.test(typed) && !code.startsWith("Numpad")) return typed;
   if (code === "Space") return "Space";
-  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
-  if (/^Digit\d$/.test(code)) return code.slice(5);
   if (/^F\d{1,2}$/.test(code)) return code;
   return {
     ArrowUp: "Up",
