@@ -1292,6 +1292,54 @@ test("where nobody knows who has the keyboard, only a click lets typing go on", 
   await desk.guard.after(click, type, { arrived: true, settle: true });
   await desk.guard.before(type, fine);
 });
+test("an app that doesn't name its window in time doesn't end the request", async () => {
+  // A Mac and Windows count clicks and keys, so it's clear that nobody did
+  // anything. The AI has to click the box again before any text.
+  for (const later of [null, desktop().focus]) {
+    const desk = desktop({ focus: null });
+    await desk.look();
+    desk.draw("clock", 60);
+    const error = await desk.guard.before(type, fine).catch((e) => e);
+    assert.match(error.message, changed);
+    desk.focus = later;
+    const said = await desk.guard.lookAgain(error);
+    assert.match(said, /Click the box where the text belongs/);
+    await desk.look();
+    assert.match(await skip(desk, type), /Click the box where the text/);
+  }
+  // The same after Opensky's own click, which counts as well.
+  const desk = desktop({ focus: null });
+  await desk.look();
+  await desk.guard.before(click, fine);
+  desk.clicks++;
+  desk.draw("caret", 60);
+  await desk.guard.after(click, type, { arrived: true, settle: true });
+  desk.draw("clock", 60);
+  assert.match(await skip(desk, type, [click]), /first step ran.*Click the/);
+  // A button gets the new picture too.
+  const button = desktop({ focus: null });
+  await button.look();
+  button.draw("button", 60);
+  assert.match(await skip(button, click), /was not sent.*Inspect/);
+  // Not if they did something, even while Opensky waits for calm. A gesture can
+  // bring another app forward without a click or a key.
+  const acts = [
+    (desk) => desk.clicks++,
+    (desk) => desk.strokes++,
+    (desk) => (desk.app = "chat"),
+  ];
+  for (const act of acts)
+    for (const waiting of [true, false])
+      for (const step of [type, click]) {
+        const theirs = desktop({ focus: null });
+        await theirs.look();
+        theirs.draw("clock", 60);
+        theirs.draw("button", 60);
+        if (waiting) theirs.onWait = () => act(theirs);
+        else act(theirs);
+        assert.equal(await skip(theirs, step), null);
+      }
+});
 test("a shortcut has no text box to click, so the AI hears what else works", async () => {
   const desk = desktop({ focus: null });
   desk.clicks = desk.strokes = null;
@@ -2080,7 +2128,7 @@ test("on X11, a box the app names is enough if nobody did anything", async () =>
     const desk = await onX11({ moves: [] });
     desk.focus = { window: "browser", frame: places.browser, field: search };
     desk.guard.observation.focus = Promise.resolve(await desk.guard.focused());
-    desk.guard.observation.at = performance.now();
+    desk.guard.observation.hands = desk.guard.hands();
     desk.draw("list", 60);
     if (touched) desk.touched = performance.now() + 1e6;
     const typing = desk.guard.before(type, fine);

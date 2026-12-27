@@ -21,7 +21,10 @@ const frame = (shift = 0, side = "all", noise = 0) => {
   }
   return { width, height, bytes };
 };
-test("verify vertical movement in the requested direction around the wheel target", () => {
+// The scroll check gives up after a while. A busy computer must not decide these.
+const unhurried = (t) => t.mock.method(performance, "now", () => 0);
+test("verify vertical movement in the requested direction around the wheel target", (t) => {
+  unhurried(t);
   const a = frame();
   const at = { x: 200, y: 550, dy: 600 };
   assert.equal(scrollMoved(a, frame(37, "all", 4), at), true);
@@ -85,7 +88,8 @@ const sheet = ({
     }
   return { width, height, bytes };
 };
-test("a scroll is noticed on pale text, dark pages and beside empty space", () => {
+test("a scroll is noticed on pale text, dark pages and beside empty space", (t) => {
+  unhurried(t);
   const at = { x: 500, y: 500, dy: 300 };
   for (const [name, look, where] of [
     ["black on white", {}, at],
@@ -110,7 +114,8 @@ test("a scroll is noticed on pale text, dark pages and beside empty space", () =
     }
   }
 });
-test("a long scroll is noticed on a page where pictures and ads change", () => {
+test("a long scroll is noticed on a page where pictures and ads change", (t) => {
+  unhurried(t);
   const page = (shift, loaded) => (box) =>
     sheet({ left: 0, right: 600, shift, loaded, box });
   for (const [name, box, shifts] of [
@@ -153,7 +158,8 @@ test("the scroll check gives up in time, so Stop still works", (t) => {
   step = 0;
   assert.equal(compare(...alike), null);
 });
-test("a page that scrolls beside a video isn't a scroll of the video", () => {
+test("a page that scrolls beside a video isn't a scroll of the video", (t) => {
+  unhurried(t);
   const box = { x: 200, w: 200, h: 400, every: 400, fixed: true };
   const page = (shift, loaded) =>
     sheet({ left: 0, right: 600, shift, loaded, box });
@@ -166,7 +172,8 @@ test("a page that scrolls beside a video isn't a scroll of the video", () => {
   const at = { x: 850, y: 500, dy: 300 };
   assert.equal(scrollMoved(page(0, 0), page(90, 9000), at), true);
 });
-test("a scroll is noticed in a small list with other text all around it", () => {
+test("a scroll is noticed in a small list with other text all around it", (t) => {
+  unhurried(t);
   const box = { x: 200, y: 140, w: 240, h: 120, words: 240 };
   const page = (list) => sheet({ left: 0, right: 600, list });
   for (const words of [240, 90]) {
@@ -208,7 +215,8 @@ function pointed(picture, at) {
     }
   return picture;
 }
-test("the mouse pointer in the picture doesn't hide a scroll", () => {
+test("the mouse pointer in the picture doesn't hide a scroll", (t) => {
+  unhurried(t);
   // It rests on the empty side of a page.
   const at = { x: 200, y: 500, dy: 90 };
   const page = (shift) => sheet({ left: 330, shift });
@@ -220,7 +228,8 @@ test("the mouse pointer in the picture doesn't hide a scroll", () => {
     assert.equal(scrollMoved(before, before, at), false);
   }
 });
-test("a scroll is noticed with the person's mouse resting nearby", () => {
+test("a scroll is noticed with the person's mouse resting nearby", (t) => {
+  unhurried(t);
   // Opensky borrows the mouse for the scroll and puts it back. In the pictures
   // it's between the words of a small list and where Opensky scrolled.
   const list = { x: 200, y: 140, w: 240, h: 120, words: 90 };
@@ -242,7 +251,8 @@ test("a scroll is noticed with the person's mouse resting nearby", () => {
     }
   }
 });
-test("a change that isn't a scroll under the pointer is never confirmed", () => {
+test("a change that isn't a scroll under the pointer is never confirmed", (t) => {
+  unhurried(t);
   const at = { x: 500, y: 500, dy: 300 };
   const both = (a, b, where, why) => {
     for (const dy of [300, -300])
@@ -289,7 +299,8 @@ function desk(read, extra = {}) {
   });
 }
 const noop = async () => {};
-test("the scroll check knows when it can't tell", () => {
+test("the scroll check knows when it can't tell", (t) => {
+  unhurried(t);
   const page = { left: 0, right: 600 };
   const list = { x: 200, y: 140, w: 240, h: 120, words: 240, shift: 0 };
   const at = { x: 500, y: 500, dy: 300 };
