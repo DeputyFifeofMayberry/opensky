@@ -110,3 +110,24 @@ test("a release of the fork needs dev and passing checks before master moves", (
   assert.match(elsewhere.stderr, /git switch dev/);
   assert.deepEqual(masters(), before);
 });
+
+test("the announcement stays out of the fork when upstream changes it", (t) => {
+  const { commit, git, run } = fork(t);
+  const theirs = (name, text) => {
+    git("switch", "--quiet", "theirs");
+    commit(name, text);
+    git("push", "--quiet", "upstream", "theirs:main");
+    git("switch", "--quiet", "dev");
+  };
+  theirs("ANNOUNCEMENT.md", "first");
+  assert.equal(run("update").status, 0);
+  git("rm", "--quiet", "ANNOUNCEMENT.md");
+  git("commit", "--quiet", "-m", "Remove it");
+  theirs("ANNOUNCEMENT.md", "second");
+  theirs("later.txt", "later");
+  const result = run("update");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git("ls-files", "ANNOUNCEMENT.md"), "");
+  assert.equal(git("ls-files", "later.txt"), "later.txt");
+  assert.equal(git("status", "--porcelain"), "");
+});
