@@ -96,7 +96,12 @@ const stopText = (text) =>
 const stops = new Set(
   Object.values(phrases).flatMap(({ stop }) => [stop].flat().map(stopText)),
 );
-const spokenStop = (text) => stops.has(stopText(text));
+// Like any command, it can start with “Hey Opensky” or say please.
+function spokenStop(text) {
+  // commands.js loads this file first.
+  const { spoken } = require("./commands");
+  return stops.has(stopText(spoken(text)));
+}
 // Never fuzzy-match a transcript or treat a fragment of a request as an action.
 // Keep the phrasebook limited to scroll and opening two known applications.
 const shortcuts = new Map();

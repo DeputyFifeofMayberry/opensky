@@ -490,6 +490,8 @@ test("only a whole “Allow” allows, and no is easy", () => {
     "dont send",
     "No",
     "Stop.",
+    "Stop, please.",
+    "Hey Opensky, stop.",
     "¡Para!",
     "停止",
   ])
