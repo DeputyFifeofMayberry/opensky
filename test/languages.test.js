@@ -112,6 +112,30 @@ test("a spoken stop works in every language of the phrasebook, and only alone", 
   }
 });
 
+test("a spoken stop can be polite or start with the name, like any command", () => {
+  for (const text of [
+    "Stop, please.",
+    "Stop! Please.",
+    "Stop please",
+    "Please stop.",
+    "Hey Opensky, stop.",
+    "Open Sky, stop listening!",
+    "Could you stop?",
+    "Can you please stop listening?",
+    "Hey Opensky, ¡para!",
+  ])
+    assert.equal(spokenStop(text), true, text);
+  for (const text of [
+    "Please",
+    "Hey Opensky",
+    "Please stop the video",
+    "Could you stop the music, please?",
+    "Don’t stop, please",
+    "Stop, please, and click Save",
+  ])
+    assert.equal(spokenStop(text), false, text);
+});
+
 test("Chinese commands accept either script without changing examples or matching fragments", () => {
   for (const language of ["zh", "zh-Hans", "zh-Hant"]) {
     for (const row of [phrases.zh, phrases["zh-Hant"]]) {
