@@ -240,6 +240,8 @@ class Guard {
     pressed = () => false,
     // How late a picture of the screen can be, in milliseconds.
     lag = 0,
+    // Which part of the screen Opensky's own bar covered until a moment ago.
+    barWas = () => null,
   }) {
     Object.assign(this, {
       access,
@@ -272,6 +274,7 @@ class Guard {
       untouched,
       pressed,
       lag,
+      barWas,
     });
     this.reset();
   }
@@ -939,7 +942,8 @@ class Guard {
     // The bar and the question can still be in the first picture after it closed,
     // so look again for a moment. A change that stays still stops the step.
     let quiet,
-      late = 0;
+      late = 0,
+      waited = false;
     for (let looks = allowed ? 4 : 1; ;) {
       const now = await this.read();
       signal.throwIfAborted();
@@ -993,6 +997,10 @@ class Guard {
         (await this.lively(before, step, now, area));
       if (same) break;
       if (same === null) looks = 1;
+      if (looks === 1 && !waited && this.underBar(step, area)) {
+        waited = true;
+        looks = 4;
+      }
       if (!--looks) {
         if (await this.painted(before, step)) break;
         if (!(await this.watchPlace(before, step, area)))
@@ -1149,6 +1157,16 @@ class Guard {
       )
         stale();
     };
+  }
+  // Opensky's own bar hides before each step, but it can still be in the pictures
+  // for a moment, on a busy Mac for a quarter of a second. Whether that can be why
+  // this place looks different.
+  underBar(step, area) {
+    const [x, y, w, h] = (this.barWas() ?? []).map((part) => part * 1000);
+    if (x === undefined) return false;
+    const click = !keys(step) && { x: step.x - 170, y: step.y - 120 };
+    const looked = click ? { ...click, w: 340, h: 240 } : area;
+    return !!overlap({ x, y, w, h }, looked ?? everything);
   }
   // An icon can briefly redraw while a typed or spoken request is pending.
   // Take at most one extra look across both pre-click checks. Never change the

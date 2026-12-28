@@ -398,6 +398,18 @@ app
         "the choice to be saved",
       );
     }
+    // Not every ChatGPT model takes sound. The page says so and leads to one
+    // that does.
+    assert.deepEqual(
+      await run(
+        `applyPrefs({ ...prefs, provider: "chatgpt", hears: "ai", voice: true, deaf: true, hearers: ["gpt-6.3-astra"] }); openSettings("voice"); { const other = ${row("Choose another model")}; const said = [${choice}.querySelector(".warn").textContent, other.textContent]; other.click(); [...said, page] }`,
+      ),
+      [
+        "Off. This ChatGPT model can’t hear you.",
+        "Choose another modelGPT-6.3 Astra can hear you",
+        "ai",
+      ],
+    );
     // On a short display the page scrolls and the window never grows past it.
     const reduced = await run(
       'matchMedia("(prefers-reduced-motion: reduce)").matches',

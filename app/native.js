@@ -476,6 +476,8 @@ function windows() {
       }
       const size = events.length / 40;
       if (send(size, events, 40) !== size) throw Error(blocked);
+      // Windows reports the button itself, whichever way they are swapped.
+      if (count > 1) held.twice(flag === 8 ? 2 : 1);
     },
     // The top-level window at a point, or null.
     rootAt(p) {
