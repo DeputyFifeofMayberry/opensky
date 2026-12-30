@@ -33,7 +33,7 @@ If a request conflicts with a rule in DESIGN.md, name the rule and ask. Prefer a
 
 Use Node.js 24 and npm. On reviewed code, run `node scripts/check-lockfile.js` then `npm ci --ignore-scripts`. Use CommonJS, `node:test` and the repository’s Prettier settings.
 
-- Run the relevant `node --test test/<name>.test.js` cases, then `npm run check` for code changes. Use fake drivers and synthetic inputs.
+- Run the relevant `node --test test/<name>.test.js` cases. Run `npm run check` for code changes only on `/land`, before the push. Use fake drivers and synthetic inputs.
 - Run `npm run smoke` for desktop, renderer or IPC changes. On headless Linux use `xvfb-run -a npm run smoke`.
 - For dependency or packaging changes, run `npm run audit:deps` and `npm run pack -- --publish never` in a clean environment without signing credentials.
 - For docs, verify links and examples. Run live provider, microphone, screen sharing or real input tests only with explicit consent.
