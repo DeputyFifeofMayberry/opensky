@@ -39,7 +39,7 @@ The AI can't use drag until phase 4, after every safety check exists.
 
 ## Shared rules
 
-- Branch: `feat/windows-drag`, cut from `dev`. One commit per phase at least. Do not push.
+- Branch: `feat/windows-drag`, cut from `dev`. One commit per phase at least.
 - Read `AGENTS.md` and `Y:/CodingProjects/fife-home/docs/coding-standards.md` before any code.
 - Real mouse input: ask the user right before each run. Use only the test's own window, a blank Paint window, or a new temporary folder.
 - Run independent checks at the same time. New scripts finish in about a minute. Run anything that opens windows or sends input alone.
