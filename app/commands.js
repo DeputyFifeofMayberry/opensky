@@ -500,7 +500,12 @@ function modelTool(client, zoomInstructions = "") {
 // Without a client that offers it, such as for a workflow, a drag is refused.
 function validate(steps, client) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
-    throw new InvalidStepCount(`Expected 1–${maxSteps} actions`);
+    throw new InvalidStepCount(
+      `Expected 1–${maxSteps} actions`,
+      typeof steps === "string"
+        ? "Give steps as a JSON array of objects, not as text."
+        : undefined,
+    );
   for (const s of steps) {
     if (usesReference(s)) throw Error("Unsupported action");
     const drag = s?.action === "drag" && canDrag(client);
@@ -510,6 +515,11 @@ function validate(steps, client) {
         "Use only the actions that the tool lists.",
       );
     const { action: a, x, y, w, h } = s;
+    // Some models name it after what it is.
+    if (a === "press" && s.text == null && typeof s.key === "string") {
+      s.text = s.key;
+      delete s.key;
+    }
     if (
       drag &&
       (![x, y, s.toX, s.toY].every(

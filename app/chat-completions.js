@@ -252,7 +252,7 @@ class ChatCompletions {
             "Content-Type": "application/json",
             ...this.constructor.headers,
           },
-          body: JSON.stringify(this.payload(messages, dialogue)),
+          body: JSON.stringify(this.payload(messages, dialogue, !view.left)),
         }).catch((e) => {
           throw Error(this.failure(e));
         });
@@ -283,25 +283,28 @@ class ChatCompletions {
           if (i === correctionRound && acted && error.silent)
             return cannotTell();
           if (
-            i === correctionRound ||
-            clicksControl(message?.tool_calls ?? error.calls)
+            clicksControl(message?.tool_calls ?? error.calls) ||
+            (i === correctionRound && !(first && view.leave(error)))
           )
             throw error;
-          // Discard even a string that looks like steps. Only a fresh
-          // tool call can supply actions, within the same round limit.
-          correctionRound = i + 1;
-          const size = box ? "one step" : `1 to ${maxSteps} steps`;
-          const reason = error.hint ? " " + whyNot(error) : "";
-          const last = messages.at(-1);
-          if (dialogue)
-            last.content +=
-              "\n\nYour last reply couldn’t be used. Answer in text only.";
-          else
-            last.content.push({
-              type: "text",
-              text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
-            });
-          continue;
+          if (i !== correctionRound) {
+            // Discard even a string that looks like steps. Only a fresh
+            // tool call can supply actions, within the same round limit.
+            correctionRound = i + 1;
+            const size = box ? "one step" : `1 to ${maxSteps} steps`;
+            const reason = error.hint ? " " + whyNot(error) : "";
+            const last = messages.at(-1);
+            if (dialogue)
+              last.content +=
+                "\n\nYour last reply couldn’t be used. Answer in text only.";
+            else
+              last.content.push({
+                type: "text",
+                text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
+              });
+            continue;
+          }
+          next = {};
         }
         if (!first) {
           let answer = message.content;
@@ -324,11 +327,13 @@ class ChatCompletions {
             (steps.length === 1 && steps[0].action === "click")) &&
           past.slice(-known).every(same);
         if (known >= (inARow ? mostInARow : mostRepeats)) return cannotTell();
-        const result = box
-          ? "Read only. No input sent."
-          : await view.act(next.steps);
+        const result = next.steps
+          ? await view.act(next.steps)
+          : box
+            ? "Read only. No input sent."
+            : "Nothing ran.";
         if (turn.signal.aborted) return;
-        if (!box && !view.unsent) acted = true;
+        if (next.steps && !view.unsent) acted = true;
         // Scrolling on is no sign of trouble. One more item in the cart is.
         if (!view.unsent && steps.some(leavesTraces)) past.push(steps);
         messages.at(-1).content.splice(1);
@@ -363,8 +368,8 @@ class ChatCompletions {
     return this.request(url, init);
   }
   // Services with another request format replace these two.
-  payload(messages, dialogue) {
-    const { name, description, parameters } = desktopTool(this);
+  payload(messages, dialogue, closeups) {
+    const { name, description, parameters } = desktopTool(this, closeups);
     return {
       model: this.model,
       ...(this.constructor.stream ? { stream: true } : {}),

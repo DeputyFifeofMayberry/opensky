@@ -353,7 +353,7 @@ test("ChatGPT can inspect a region without input and acts on the new full frame"
   bot.close();
 });
 
-test("ChatGPT can correct a close-up that isn’t possible once", async () => {
+test("ChatGPT can correct a close-up that isn’t possible, and then goes on without", async () => {
   const full = screenshot("blue");
   const region = { x: 300, y: 200, w: 150, h: 100 };
   const zoom = { action: "zoom", ...region, effect: "none" };
@@ -373,13 +373,18 @@ test("ChatGPT can correct a close-up that isn’t possible once", async () => {
   assert.deepEqual(zooms, []);
   await bot.receive(desktopCall(2, zoom));
   assert.deepEqual(zooms, [region]);
-  // It already looks at a close-up, and hears that. Twice in a row is too much.
+  // It already looks at a close-up, and hears that. Twice in a row ends the close-ups.
   await bot.receive(desktopCall(3, zoom));
   assert.match(
     bot.server.messages.at(-1).result.contentItems[0].text,
     /Nothing ran.*already is a close-up/,
   );
-  await assert.rejects(bot.receive(desktopCall(4, zoom)), /Invalid region/);
+  await bot.receive(desktopCall(4, zoom));
+  const [said, shown] = bot.server.messages.at(-1).result.contentItems;
+  assert.match(said.text, /^Nothing ran.*no close-ups left/s);
+  assert.equal(shown.imageUrl, full);
+  await bot.receive(desktopCall(5, zoom));
+  await assert.rejects(bot.receive(desktopCall(6, zoom)), /Invalid region/);
   assert.deepEqual(zooms, [region]);
   assert.deepEqual(events, []);
   bot.close();
@@ -1638,33 +1643,6 @@ test("a noise that ChatGPT has no answer to isn’t a failed request", async () 
   await bad.receive(desktopCall(1, click(1920)));
   await assert.rejects(bad.receive(ended()), /Invalid position/);
   assert.equal(missed.length, 1);
-});
-
-test("ChatGPT can correct a close-up that isn’t possible, but not twice in a row", async () => {
-  const full = screenshot("blue");
-  const region = { x: 300, y: 200, w: 150, h: 100 };
-  const zoom = { action: "zoom", ...region, effect: "none" };
-  const zooms = [];
-  const { bot, events } = client(Mock, {
-    frame: async () => full,
-    zoom: async (box) => {
-      zooms.push(box);
-      return { frame: full, image: screenshot("red"), region };
-    },
-  });
-  await bot.ask("Find the icon");
-  await bot.receive(desktopCall(1, { ...zoom, x: 900 }));
-  const { result } = bot.server.messages.at(-1);
-  assert.equal(result.success, false);
-  assert.match(result.contentItems[0].text, /Nothing ran.*at most 1000/);
-  assert.deepEqual(zooms, []);
-  await bot.receive(desktopCall(2, zoom));
-  assert.deepEqual(zooms, [region]);
-  await bot.receive(desktopCall(3, zoom));
-  await assert.rejects(bot.receive(desktopCall(4, zoom)), /Invalid region/);
-  assert.deepEqual(zooms, [region]);
-  assert.deepEqual(events, []);
-  bot.close();
 });
 
 test("a wrong app or shortcut can be corrected, but not twice in a row", async () => {

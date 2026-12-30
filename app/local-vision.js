@@ -470,21 +470,24 @@ class LocalVision {
         } catch (error) {
           if (signal.aborted) return;
           if (
-            again ||
             !(error instanceof InvalidPlan) ||
-            plan?.steps.some(usesReference)
+            plan?.steps.some(usesReference) ||
+            (again && !(plan && view.leave(error)))
           )
             throw error;
           // Small local models often misname an app or a key. Nothing ran yet,
           // so say why once and let the model correct the batch.
-          correctionRound = i + 1;
-          messages = corrected(
-            messages,
-            plan
-              ? `Opensky rejected those steps before running them: ${whyNot(error)} Nothing changed on screen. Reply again for the same request and follow the schema exactly.`
-              : `Opensky couldn’t use that reply, and nothing ran. ${error.hint} Reply again for the same request.`,
-          );
-          continue;
+          if (!again) {
+            correctionRound = i + 1;
+            messages = corrected(
+              messages,
+              plan
+                ? `Opensky rejected those steps before running them: ${whyNot(error)} Nothing changed on screen. Reply again for the same request and follow the schema exactly.`
+                : `Opensky couldn’t use that reply, and nothing ran. ${error.hint} Reply again for the same request.`,
+            );
+            continue;
+          }
+          next = {};
         }
         if (signal.aborted) return;
         if (dialogue) return this.answer(text, content);
@@ -501,7 +504,7 @@ class LocalVision {
         messages[messages.length - 1] = { role: "user", content: prompt };
         messages.push({ role: "assistant", content });
         box = next.box;
-        if (box) continue;
+        if (!next.steps) continue;
         const checked = next.steps;
         // Compare full-screen coordinates, even when the model used a
         // close-up for one of the attempts. Never repeat an uncertain click.

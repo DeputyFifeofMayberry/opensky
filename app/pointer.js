@@ -65,16 +65,16 @@ class Pointer {
       await this.delay(30);
     } finally {
       this.driver.unpin?.();
-      const now = this.cursor();
-      const hand = { x: now.x - target.x, y: now.y - target.y };
-      // No hand gets that far in this time, or exactly back to where it
-      // started. The position wasn't up to date.
-      if (
-        Math.hypot(hand.x, hand.y) > 200 ||
-        (now.x === home.x && now.y === home.y)
-      )
-        hand.x = hand.y = 0;
       try {
+        const now = this.cursor();
+        const hand = { x: now.x - target.x, y: now.y - target.y };
+        // No hand gets that far in this time, or exactly back to where it
+        // started. The position wasn't up to date.
+        if (
+          Math.hypot(hand.x, hand.y) > 200 ||
+          (now.x === home.x && now.y === home.y)
+        )
+          hand.x = hand.y = 0;
         await this.driver.move(
           this.toScreen({
             x: Math.round(home.x + hand.x),
@@ -82,8 +82,8 @@ class Pointer {
           }),
         );
       } catch {
-        // Windows moves it for nobody while an app that runs as administrator
-        // is in front, and the click can have opened one. The step still worked.
+        // Windows can refuse to read or move the pointer after a click.
+        // Keep the result of the input, including any error it reported.
       }
     }
   }

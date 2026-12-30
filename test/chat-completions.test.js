@@ -986,9 +986,19 @@ test("a click at the edge of a close-up, or without a position, gets one correct
     );
     assert.deepEqual([log.errors, log.answers], [[], ["Saved"]]);
     assert.deepEqual(log.actions, [[{ ...click(360), y: 225 }]]);
-    const twice = await ask([zoom(), call("a", bad), call("b", bad)], look);
-    assert.deepEqual([twice.actions, twice.answers], [[], []]);
-    assert.deepEqual(twice.errors, ["Invalid position"]);
+    // Twice in a row, it goes on with the whole screen. Neither click was sent.
+    const twice = await ask(
+      [
+        zoom(),
+        call("a", bad),
+        call("b", bad),
+        call("c", click(400)),
+        inOnePiece({ content: "Saved" }),
+      ],
+      look,
+    );
+    assert.deepEqual([twice.errors, twice.answers], [[], ["Saved"]]);
+    assert.deepEqual(twice.actions, [[click(400)]]);
   }
 });
 

@@ -611,41 +611,50 @@ class Subscription {
         next = active.view.resolve(steps);
         active.slip = null;
       } catch (error) {
-        // Two in a row on the same screen rarely get better.
-        const fix = !active.slip && correction(steps, error, active);
+        const fix = correction(steps, error, active);
         if (!fix) throw error;
-        active.slip = error;
-        active.silent = false;
-        active.reply = "";
-        this.server.send({
-          id,
-          result: {
-            success: false,
-            contentItems: [
-              {
-                type: "inputText",
-                text:
-                  "Nothing ran in this call. Do not repeat earlier actions. " +
-                  fix,
-              },
-            ],
-          },
-        });
-        active.pending = false;
-        return;
+        if (!active.slip) {
+          active.slip = error;
+          active.silent = false;
+          active.reply = "";
+          this.server.send({
+            id,
+            result: {
+              success: false,
+              contentItems: [
+                {
+                  type: "inputText",
+                  text:
+                    "Nothing ran in this call. Do not repeat earlier actions. " +
+                    fix,
+                },
+              ],
+            },
+          });
+          active.pending = false;
+          return;
+        }
+        // Two in a row on the same screen rarely get better.
+        if (p.tool !== "desktop" || !active.view.leave(error)) throw error;
+        // Silence after this isn't the end, whatever worked before.
+        active.slip = null;
+        active.acted = false;
+        next = {};
       }
       let result, box;
       try {
         box = next.box;
-        result = box
-          ? "Read only. No input sent."
-          : await active.view.act(next.steps);
+        result = next.steps
+          ? await active.view.act(next.steps)
+          : box
+            ? "Read only. No input sent."
+            : "Nothing ran.";
       } catch (e) {
         if (this.current !== active) return;
         throw e;
       }
       if (this.current !== active) return;
-      if (!box && !active.view.unsent) active.acted = true;
+      if (next.steps && !active.view.unsent) active.acted = true;
       this.arm();
       const shot = await active.view.read(() => this.current === active, box);
       if (this.current !== active) return;
