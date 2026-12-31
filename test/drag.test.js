@@ -54,7 +54,7 @@ test("a drag that would end on the pixel where it starts is refused", () => {
     ...client,
     pixels: () => ({ x: -width, y: 0, width, height }),
   });
-  const short = { ...drag, x: 500, y: 500, toX: 500.2, toY: 500 };
+  const short = { ...drag, x: 500, y: 500, toX: 500.3, toY: 500 };
   for (const wrong of [short, { ...short, toX: 500, toY: 500.2 }])
     assert.throws(
       () => modelSteps([click, wrong], on(1920)),
@@ -65,7 +65,7 @@ test("a drag that would end on the pixel where it starts is refused", () => {
   modelSteps([{ ...short, toX: 501 }], on(1920));
   // A small screen has fewer pixels than the grid has points.
   assert.throws(
-    () => modelSteps([{ ...drag, x: 2, y: 0, toX: 3, toY: 0 }], on(800, 600)),
+    () => modelSteps([{ ...drag, x: 0, y: 0, toX: 1, toY: 0 }], on(800, 600)),
     /Invalid position/,
   );
 });

@@ -16,7 +16,7 @@ const {
   usesReference,
 } = require("../commands");
 const { unsupported } = require("../window-only");
-const { cost, needsHand } = require("./cost");
+const { cost, needsNumber } = require("./cost");
 const { gridPoint } = require("../pointer");
 
 const uncertain =
@@ -245,6 +245,8 @@ class Guard {
     multiple = () => false,
     oneStep = () => false,
     area = bounds,
+    // The longest side of the screen in the picture, in the units of its apps.
+    longest = () => undefined,
     windowFrame,
     windowAt,
     anyFrame,
@@ -282,6 +284,7 @@ class Guard {
       multiple,
       oneStep,
       area,
+      longest,
       windowFrame,
       windowAt,
       anyFrame,
@@ -460,6 +463,16 @@ class Guard {
       if (at) for (const item of items) item.target.at = at;
       return items;
     });
+  }
+  // Where the window in use is, if `frame` doesn't say it yet. A Mac names it.
+  async inUse(frame) {
+    const area = this.area();
+    const known = (frame) => (area && frame ? place(frame, area) : null);
+    return (
+      known(frame) ??
+      (await this.focused())?.frame ??
+      known(await this.anyFrame?.())
+    );
   }
   // Whether the window with the keyboard is on another screen. True only if none
   // of it is on the shared one. Null if that isn't clear, and then nothing may
@@ -929,7 +942,7 @@ class Guard {
         kind,
         app,
         words,
-        hand: needsHand(step, kind, drop),
+        strict: needsNumber(step, kind, drop),
         ...(ends && { ends }),
       };
       const answer = await this.approve(proposal);
@@ -1561,6 +1574,8 @@ class Guard {
     };
     const local =
       aims(step) && Number.isFinite(step.x) && Number.isFinite(step.y);
+    // It can light up under the mouse, which says nothing about what it did.
+    const button = { ...step, longest: this.longest() };
     const scrolling =
       step.action === "scroll" && this.scrollChanged && hand?.scroll;
     let field = step.action === "type" && this.aimed?.field;
@@ -1711,7 +1726,7 @@ class Guard {
           local &&
           moved &&
           quiet < 4 &&
-          this.patchMatches(earlier, frame, { action: "wait" }, null, step);
+          this.patchMatches(earlier, frame, { action: "wait" }, null, button);
         if (
           !switchingTab &&
           done &&
@@ -1834,7 +1849,7 @@ class Guard {
     // A video never comes to rest, and a clock is mostly in another window.
     // One digit in a display is enough, unless something small keeps moving.
     const whole = overlap(at?.frame, everything);
-    const spared = handed ? null : step;
+    const spared = handed ? null : button;
     const shows = () =>
       !this.patchMatches(earlier, frame, { action: "wait" }, whole) ||
       (this.smallChange(earlier, frame, whole, spared) &&

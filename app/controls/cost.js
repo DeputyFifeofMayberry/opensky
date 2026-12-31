@@ -534,11 +534,11 @@ function cost(
   );
 }
 
-// A video playing on this computer could say “Allow”. Money, deletion and
-// terminal commands need a hand, and so do keys nobody knows. For a click or a
-// drag that nobody can name, the question shows a picture, and the voice is
-// enough. The Recycle Bin is on the desktop, where its name often can't be read.
-function needsHand(step, kind, drop) {
+// A video playing on this computer could say “Allow”. For money, deletion,
+// terminal commands and keys nobody knows, the voice has to say the question's
+// number too. A click or a drag that nobody can name comes with a picture
+// instead. The Recycle Bin is on the desktop, where its name often can't be read.
+function needsNumber(step, kind, drop) {
   return (
     !!drop?.desktop ||
     ["pay", "delete", "run"].includes(kind) ||
@@ -547,4 +547,4 @@ function needsHand(step, kind, drop) {
       step.action !== "drag")
   );
 }
-module.exports = { cost, effects, named, needsHand, terminals };
+module.exports = { cost, effects, named, needsNumber, terminals };

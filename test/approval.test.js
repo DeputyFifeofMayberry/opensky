@@ -1,8 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { cost, named, needsHand } = require("../app/controls/cost");
-const { question, visible } = require("../app/controls/question");
+const { cost, named, needsNumber } = require("../app/controls/cost");
+const {
+  question,
+  visible,
+  newNumber,
+  examples,
+} = require("../app/controls/question");
 const { Answer, spokenAnswer } = require("../app/controls/answer");
+const { Speech } = require("../app/speech");
 const { loudness } = require("../app/wave");
 const { Guard } = require("../app/controls/guard");
 const { dragView } = require("../app/controls/review");
@@ -217,7 +223,7 @@ test("the name of a file or a message in a list is not a command", () => {
     for (const effect of ["none", "send", "delete", undefined]) {
       const kind = cost(click(effect), { item: entry });
       assert.equal(kind, cost(click(effect), {}));
-      assert.equal(needsHand(click(effect), kind), effect === "delete");
+      assert.equal(needsNumber(click(effect), kind), effect === "delete");
     }
     assert.equal(cost(click("none"), { item: entry }), null);
   }
@@ -487,7 +493,7 @@ test("Return runs commands in every JetBrains editor on Windows", () => {
       ]) {
         const kind = cost(step, { app, platform });
         assert.equal(kind, "run", [id, step.text, effect].join(" "));
-        assert.equal(needsHand(step, kind), true);
+        assert.equal(needsNumber(step, kind), true);
       }
   }
   // Another program with such a word in its name isn't an editor.
@@ -547,7 +553,7 @@ test("Return runs commands in other terminals and in editors that have one", () 
       ]) {
         const kind = cost(step, { app: { id, name: id }, platform });
         assert.equal(kind, "run", id + " " + step.text);
-        assert.equal(needsHand(step, kind), true);
+        assert.equal(needsNumber(step, kind), true);
       }
   // Words that only look alike.
   for (const id of [
@@ -574,37 +580,37 @@ test("keys that delete files ask on each system", () => {
     assert.equal(cost(press("delete"), { app, platform }), kind, platform);
 });
 
-test("paying, deleting, commands and unfamiliar keys need a hand", () => {
+test("paying, deleting, commands and unfamiliar keys need the number of the question", () => {
   for (const kind of ["pay", "delete", "run"])
     for (const step of [click(kind), press("enter", kind)])
-      assert(needsHand(step, kind), kind);
-  assert(needsHand(press("primary+shift+k"), "unknown"));
+      assert(needsNumber(step, kind), kind);
+  assert(needsNumber(press("primary+shift+k"), "unknown"));
   for (const kind of ["send", "move", "agree", null])
-    assert(!needsHand(click(), kind), kind);
-  assert(!needsHand({ action: "record" }, "record"));
+    assert(!needsNumber(click(), kind), kind);
+  assert(!needsNumber({ action: "record" }, "record"));
 });
 
 test("“Accept All” that Opensky can’t read can be allowed by voice", () => {
   const ask = (step, options) => {
     const kind = cost(step, {});
-    const hand = needsHand(step, kind);
-    return question({ step, kind, hand }, tr, {
+    const strict = needsNumber(step, kind);
+    return question({ step, kind, strict }, tr, {
       keys: "⌘ ⇧ Return",
       ...options,
     });
   };
   // The app doesn’t name the button, and the AI says that it agrees to something.
-  const accept = ask(click("agree"), { voice: true });
+  const accept = ask(click("agree"), { number: 47 });
   assert.equal(accept.title, "Click here?");
   assert.match(accept.details, /Check the picture first/);
-  assert(accept.spoken);
-  assert.equal(accept.how, "Say “Allow” or “Cancel”");
+  assert.equal(accept.spoken.strict, false);
+  assert.equal(accept.how, "Say “Allow 47” or “Cancel”");
   assert.equal(ask(click("agree")).how, "⌘ ⇧ Return allows. Esc cancels.");
   // What the AI says about money and files still counts without a name.
   for (const effect of ["pay", "delete", "run"]) {
-    const { spoken, how } = ask(click(effect), { voice: true });
-    assert(!spoken, effect);
-    assert.match(how, /Voice can’t approve this/);
+    const { spoken, how } = ask(click(effect), { number: 47 });
+    assert(spoken.strict, effect);
+    assert.match(how, /^Say “Allow 47” or “/);
   }
 });
 
@@ -612,21 +618,21 @@ test("the question names the action and shows the exact words", () => {
   const send = question(
     { step: click(), item: item("Send"), kind: "send", app: chat, words: "Hi" },
     tr,
-    { voice: true, keys: "⌘ ⇧ Return", platform: "darwin" },
+    { number: 47, keys: "⌘ ⇧ Return", platform: "darwin" },
   );
   assert.equal(send.title, "Send this?");
   assert.match(send.details, /^“Hi”\nOpensky will click “Send” in Slack\.$/);
   assert.equal(send.no, "Don’t send");
-  assert.equal(send.how, "Say “Allow” or “Don’t send”");
+  assert.equal(send.how, "Say “Allow 47” or “Don’t send”");
   const pay = question(
-    { step: click(), item: item("Pay $95"), kind: "pay", hand: true },
+    { step: click(), item: item("Pay $95"), kind: "pay", strict: true },
     tr,
-    { voice: true, keys: "⌘ ⇧ Return" },
+    { number: 47, keys: "⌘ ⇧ Return" },
   );
-  assert(!pay.spoken);
-  assert.match(pay.how, /Voice can’t approve this/);
+  assert(pay.spoken.strict);
+  assert.equal(pay.how, "Say “Allow 47” or “Don’t pay”");
   assert.match(
-    question({ step: click(), kind: "unknown", hand: true }, tr).details,
+    question({ step: click(), kind: "unknown", strict: true }, tr).details,
     /can’t read what this button does/,
   );
   assert.equal(
@@ -688,6 +694,10 @@ test("only a whole “Allow” allows, and no is easy", () => {
     "No, no, no!",
     "Cancel, please.",
     "Please don't.",
+    "아니요.",
+    "취소",
+    "不要。",
+    "取消",
   ])
     assert.equal(spokenAnswer(text, words), false, text);
   for (const text of [
@@ -705,6 +715,121 @@ test("only a whole “Allow” allows, and no is easy", () => {
   ])
     assert.notEqual(spokenAnswer(text, words), true, text);
   assert.equal(spokenAnswer("허용", { yes: "허용", no: "취소" }), true);
+});
+
+test("paying needs the number of this question, and nothing around it", () => {
+  const words = { yes: "Allow", no: "Don’t pay", number: 47, strict: true };
+  for (const text of ["Allow 47", "allow 47.", "Allow, 47!", "ALLOW 47"])
+    assert.equal(spokenAnswer(text, words), true, text);
+  for (const text of [
+    "Allow",
+    "47",
+    "Allow 4",
+    "Allow 48",
+    "Allow 147",
+    "Allow 470",
+    "Don’t allow 47",
+    "Say allow 47",
+    "Allow 47 or don’t pay",
+    "Allow 47 dollars",
+    "Yes, allow 47",
+  ])
+    assert.notEqual(spokenAnswer(text, words), true, text);
+  for (const text of ["Don’t pay", "No", "Stop", "Cancel"])
+    assert.equal(spokenAnswer(text, words), false, text);
+  // Whisper leaves out the space in some languages, or adds one.
+  for (const [yes, no, text] of [
+    ["허용", "결제 안 함", "허용 47."],
+    ["허용", "결제 안 함", "허용47"],
+    ["允许", "不付款", "允许47。"],
+    ["允許", "不付款", "允許 ４７"],
+  ])
+    assert.equal(spokenAnswer(text, { ...words, yes, no }), true, text);
+  // “Allow” is enough for less serious questions, but not with another number.
+  const less = { ...words, strict: false };
+  assert.equal(spokenAnswer("Allow", less), true);
+  assert.equal(spokenAnswer("Allow 47", less), true);
+  assert.equal(spokenAnswer("Allow 74", less), null);
+});
+
+test("each question gets a new number that is easy to tell from others", () => {
+  let last;
+  for (let i = 0; i < 2000; i++) {
+    const number = newNumber();
+    assert.notEqual(number, last);
+    assert(number > 21 && number < 100 && number % 10, number);
+    assert(!examples.includes(number));
+    const { spoken } = question({ step: click() }, tr, { number });
+    assert.equal(spoken.hint, "Allow 21. Allow 35.");
+    last = number;
+  }
+  const chinese = (text, values) => translate("zh-Hans", text, values);
+  const { spoken, how } = question({ step: click() }, chinese, { number: 47 });
+  assert.equal(spoken.hint, "允许21。允许35。");
+  assert.equal(how, "说“允许47”或“取消”");
+});
+
+test("the hint is only for the number, and three wrong ones mean no", async () => {
+  const listen = (texts, strict = true) => {
+    const answers = [],
+      hints = [];
+    const { spoken } = question({ step: click(), kind: "pay", strict }, tr, {
+      number: 47,
+    });
+    const heard = new Answer({
+      rate: 16000,
+      words: spoken,
+      answer: (said) => answers.push(said),
+      transcribe: async (audio, signal, { hint }) => {
+        hints.push(hint);
+        const [hinted, plain = hinted] = [texts[0]].flat();
+        if (!hint) texts.shift();
+        return hint ? hinted : plain;
+      },
+    });
+    const say = async () => {
+      for (let i = 0; i < 8; i++) heard.audio(block(0));
+      for (let i = 0; i < 12; i++) heard.audio(block(6000));
+      for (let i = 0; i < 28; i++) heard.audio(block(0));
+      await new Promise(setImmediate);
+      await new Promise(setImmediate);
+    };
+    return { say, answers, hints, heard };
+  };
+  const right = listen(["Allow 47"]);
+  await right.say();
+  assert.deepEqual(right.answers, [true]);
+  assert.deepEqual(right.hints, ["Allow 21. Allow 35."]);
+  // After the hint, “alarm” can become “Allow”, so it's read again without it.
+  for (const [plain, strict, expected] of [
+    ["Alarm.", false, []],
+    ["Allow.", false, [true]],
+    ["Allow.", true, []],
+    ["No.", true, [false]],
+  ]) {
+    const { say, answers, hints } = listen([["Allow.", plain]], strict);
+    await say();
+    assert.deepEqual(answers, expected, plain);
+    assert.deepEqual(hints, ["Allow 21. Allow 35.", undefined]);
+  }
+  // Somebody looks for the number first. Whisper may fill the gap.
+  for (const start of ["Allow", "Allow 35."]) {
+    const { say, answers } = listen([start, "47."]);
+    await say();
+    assert.deepEqual(answers, []);
+    await say();
+    assert.deepEqual(answers, [true]);
+  }
+  const alone = listen(["47", "Hello", "47", "Allow", "Hello", "47"]);
+  for (let i = 0; i < 6; i++) await alone.say();
+  assert.deepEqual(alone.answers, []);
+  // A noise can bring back the numbers of the hint. They aren't a try.
+  const guesses = ["Allow 35", "Allow 21", "Allow 35", "Allow 46", "Allow 48"];
+  const wrong = listen([...guesses, "Allow 49", "Allow 47"]);
+  for (let i = 0; i < 5; i++) await wrong.say();
+  assert.deepEqual(wrong.answers, []);
+  await wrong.say();
+  assert.deepEqual(wrong.answers, [false]);
 });
 
 const block = (value) => {
@@ -735,6 +860,26 @@ test("speech from before the question is never an answer to it", async () => {
   say(12, 30);
   await new Promise(setImmediate);
   assert.equal(clips, 1);
+});
+
+test("a question can be answered next to a loud fan", async () => {
+  const fan = block(900);
+  // What was heard before the question already tells how loud the room is.
+  const before = new Speech();
+  for (let i = 0; i < 160; i++) before.room.loud(Buffer.from(fan));
+  const answers = [];
+  const heard = new Answer({
+    rate: 16000,
+    room: before.room,
+    words: { yes: "Allow", no: "Don’t pay", number: 47, strict: true },
+    answer: (said) => answers.push(said),
+    transcribe: async () => "Allow 47",
+  });
+  for (let i = 0; i < 8; i++) heard.audio(fan);
+  for (let i = 0; i < 12; i++) heard.audio(block(8000));
+  for (let i = 0; i < 28; i++) heard.audio(fan);
+  await new Promise(setImmediate);
+  assert.deepEqual(answers, [true]);
 });
 
 test("the question shows the same level as the bar before and during an answer", async () => {
@@ -862,7 +1007,7 @@ test("modifier order and repetition cannot skip review or change the key shown",
     assert.equal(asked.length, 1, text);
     assert.equal(asked[0].kind, kind, text);
     assert.equal(asked[0].step.text, chord);
-    assert.equal(asked[0].hand, kind === "run" || kind === "unknown");
+    assert.equal(asked[0].strict, kind === "run" || kind === "unknown");
   }
   for (const platform of ["win32", "linux"]) {
     assert.equal(
@@ -904,7 +1049,7 @@ test("the guard asks only for what could cost something", async () => {
     /cancelled/,
   );
   assert.equal(asked[0].kind, "delete");
-  assert(asked[0].hand);
+  assert(asked[0].strict);
 });
 
 test("a numbered choice and a saved workflow still ask every time", async () => {
@@ -1050,7 +1195,7 @@ test("a window opened after the last look never gets the old words or the key", 
   }
 });
 
-test("speech can't allow a numbered or saved step that pays, deletes or runs", async () => {
+test("a numbered or saved step that pays, deletes or runs needs more than “Allow”", async () => {
   const numbered = (name) => ({
     number: 2,
     name,
@@ -1060,7 +1205,8 @@ test("speech can't allow a numbered or saved step that pays, deletes or runs", a
     h: 1000,
     target: { window: "w", control: { id: "1" } },
   });
-  const heard = (proposal) => question(proposal, tr, { voice: true }).spoken;
+  const heard = (proposal) =>
+    spokenAnswer("Allow", question(proposal, tr, { number: 47 }).spoken);
   for (const [name, allowed] of [
     ["Search", true],
     ["Pay now", false],
@@ -1069,7 +1215,7 @@ test("speech can't allow a numbered or saved step that pays, deletes or runs", a
     const { guard, asked } = setup({ name });
     guard.observation = { frame: "frame", map: [numbered(name)] };
     await guard.before({ ...middle }, async () => {});
-    assert.equal(heard(asked[0]), allowed, name);
+    assert.equal(heard(asked[0]), allowed || null, name);
   }
   for (const [app, allowed] of [
     [chat, true],
@@ -1078,7 +1224,7 @@ test("speech can't allow a numbered or saved step that pays, deletes or runs", a
     const { guard, asked } = setup({ front: () => app, mode: "never" });
     await guard.observe("frame");
     await guard.before(press("enter"), async () => {}, { requireReview: true });
-    assert.equal(heard(asked[0]), allowed, app.name);
+    assert.equal(heard(asked[0]), allowed || null, app.name);
   }
 });
 
@@ -1161,9 +1307,9 @@ test("on the default setting, a drag asks when it could move something", async (
   assert.equal(lost.asked[0].kind, "unknown");
 });
 
-test("a drag to the Recycle Bin counts as deleting, and one to the desktop needs a hand", async () => {
+test("a drag to the Recycle Bin counts as deleting, and one to the desktop needs the number", async () => {
   const bin = "Recycle Bin";
-  for (const [why, options, kind, hand] of [
+  for (const [why, options, kind, strict] of [
     ["its open window", { title: bin + " - File Explorer" }, "delete", true],
     ["one of its tabs", { title: "Papierkorb und 1 weitere" }, "delete", true],
     ["its entry in a list", { target: bin }, "delete", true],
@@ -1186,7 +1332,7 @@ test("a drag to the Recycle Bin counts as deleting, and one to the desktop needs
       ? [{ name: options.target, role: "listitem", ...box, target }]
       : [];
     await guard.before(drag("none"), async () => {});
-    assert.deepEqual([asked[0].kind, asked[0].hand], [kind, hand], why);
+    assert.deepEqual([asked[0].kind, asked[0].strict], [kind, strict], why);
   }
   // A web page can call itself anything.
   const { guard, asked } = dragSetup({ from: browser });
@@ -1301,7 +1447,7 @@ test("a drag that pays, deletes, sends or runs something keeps that title", () =
   }
 });
 
-test("a voice can allow a drag, but not one that pays, deletes or runs", () => {
+test("a voice can allow a drag, but one that pays, deletes or runs needs the number", () => {
   for (const kind of [
     "pay",
     "delete",
@@ -1311,11 +1457,12 @@ test("a voice can allow a drag, but not one that pays, deletes or runs", () => {
     "unknown",
     null,
   ]) {
-    const hand = needsHand(drag("none"), kind);
-    assert.equal(hand, ["pay", "delete", "run"].includes(kind), kind);
-    assert.equal(askDrag({ kind, hand }, { voice: true }).spoken, !hand);
+    const strict = needsNumber(drag("none"), kind);
+    assert.equal(strict, ["pay", "delete", "run"].includes(kind), kind);
+    const { spoken } = askDrag({ kind, strict }, { number: 47 });
+    assert.equal(spoken.strict, strict);
   }
-  assert(needsHand(press("primary+shift+k"), "unknown"));
+  assert(needsNumber(press("primary+shift+k"), "unknown"));
 });
 
 const screenSize = { width: 1920, height: 1080 };

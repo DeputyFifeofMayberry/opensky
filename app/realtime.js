@@ -1,6 +1,6 @@
 const { Readable } = require("node:stream");
 const { ProxiedSocket } = require("./proxy");
-const { refusal } = require("./chat-stream");
+const { refusal, failureStatus } = require("./chat-stream");
 const { openaiLocationError } = require("./trouble");
 const { untrusted } = require("./certificates");
 const {
@@ -83,6 +83,19 @@ function refused(status) {
       429: "OpenAI rate limit or quota reached. Check your usage and try again.",
     }[status] || "OpenAI Realtime refused the connection."
   );
+}
+
+// After the connection opens, the service can report the same failures in
+// an error event or in the final response. Keep its own wording private.
+function requestFailure(error) {
+  const location = openaiLocationError(error?.code);
+  if (location) return location;
+  const status = failureStatus(error);
+  if (status === 401 || status === 403) return refused(status);
+  if (status === 402 || status === 429) return refused(429);
+  if (error?.type === "server_error" || (status >= 500 && status < 600))
+    return refused(500);
+  return "Response interrupted.";
 }
 
 class Live {
@@ -298,6 +311,7 @@ class Live {
       const result = await (this.bind ? this.invoke(steps) : this.act(steps));
       if (this.closed || g !== this.generation) return;
       if (!this.invoke?.unsent?.()) this.acted = true;
+      if (/\bnot sent\b/i.test(result)) this.partly = g;
       this.report(call, result || "Executed");
     } catch (error) {
       if (!this.closed && g === this.generation) throw error;
@@ -322,7 +336,7 @@ class Live {
     switch (e.type) {
       case "error":
         if (e.error?.code !== "response_cancel_not_active")
-          this.fail(e.error?.message || "OpenAI Realtime request failed.");
+          this.fail(this.say(requestFailure(e.error)));
         break;
       case "input_audio_buffer.speech_started":
         this.interrupt();
@@ -411,7 +425,7 @@ class Live {
         const { status, status_details: details } = e.response;
         const cut =
           status === "incomplete" && details?.reason === "max_output_tokens";
-        const interrupted = details?.error?.message || "Response interrupted.";
+        const interrupted = this.say(requestFailure(details?.error));
         if (status !== "completed" && !cut) throw Error(interrupted);
         const output = e.response.output ?? (cut ? [] : null);
         if (
@@ -478,9 +492,13 @@ class Live {
         this.silent = false;
         if (!calls.length) {
           this.invoke = null;
-          this.done(this.reply || "Done");
+          // A click held for a new picture is still missing.
+          const paused = this.partly === g && !this.reply.trim();
+          this.done(paused ? "Paused. Ask to continue." : this.reply || "Done");
           return;
         }
+        // Only the first call can use this picture.
+        this.partly = this.bind && calls.length > 1 ? g : null;
         if (++this.rounds > maxRounds) throw Error(longPause);
         for (const [i, call] of calls.entries()) {
           if (this.bind && i > 0) {
